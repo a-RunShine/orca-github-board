@@ -22,6 +22,8 @@ export type PrViewOptions = {
   state?: PrViewState
   /** Called after the view changed its own state; the caller repaints it. */
   onChange?: () => void
+  /** Called by a row's issue chip; the board switches to the Issue view and focuses it. */
+  onIssueChip?: (number: number) => void
 }
 
 const STATUS_LABELS: Record<PrStatus, string> = {
@@ -99,6 +101,7 @@ export function renderPrView(model: BoardModel, options: PrViewOptions = {}): HT
     view.replaceChildren(
       renderPrTree(model, {
         surface: options.surface,
+        onIssueChip: options.onIssueChip,
         onFocus: (number) => {
           state.layout = 'focus'
           focusPr(state.focus, number)
@@ -123,7 +126,11 @@ export function renderPrView(model: BoardModel, options: PrViewOptions = {}): HT
  */
 function renderPrTree(
   model: BoardModel,
-  options: { surface?: 'panel' | 'editor'; onFocus?: (number: number) => void }
+  options: {
+    surface?: 'panel' | 'editor'
+    onFocus?: (number: number) => void
+    onIssueChip?: (number: number) => void
+  }
 ): HTMLElement {
   const view = el('div', 'ghb-pr-tree-view')
   view.dataset.surface = options.surface ?? 'editor'
@@ -138,7 +145,7 @@ function renderPrTree(
   const byNumber = new Map(model.prs.map((node) => [node.number, node]))
 
   for (const group of model.prGroups) {
-    groups.append(renderGroup(group, byNumber, model, options.onFocus))
+    groups.append(renderGroup(group, byNumber, model, options))
   }
 
   if (groups.childElementCount === 0) {
@@ -175,7 +182,7 @@ function renderGroup(
   group: PrGroup,
   byNumber: Map<number, PrNode>,
   model: BoardModel,
-  onFocus?: (number: number) => void
+  options: { onFocus?: (number: number) => void; onIssueChip?: (number: number) => void }
 ): HTMLElement {
   const section = el('section', 'ghb-pr-group')
   section.dataset.kind = group.kind
@@ -196,7 +203,14 @@ function renderGroup(
   group.prNumbers.forEach((number, index) => {
     const node = byNumber.get(number)
     if (!node) return
-    rows.append(prRow(node, { depth: showDepth ? index : 0, model, onFocus }))
+    rows.append(
+      prRow(node, {
+        depth: showDepth ? index : 0,
+        model,
+        onFocus: options.onFocus,
+        onIssueChip: options.onIssueChip
+      })
+    )
   })
   section.append(rows)
   return section
@@ -204,7 +218,12 @@ function renderGroup(
 
 function prRow(
   node: PrNode,
-  options: { depth: number; model: BoardModel; onFocus?: (number: number) => void }
+  options: {
+    depth: number
+    model: BoardModel
+    onFocus?: (number: number) => void
+    onIssueChip?: (number: number) => void
+  }
 ): HTMLElement {
   const row = el('div', 'ghb-pr-row')
   row.dataset.pr = String(node.number)
@@ -230,7 +249,7 @@ function prRow(
     badge('ghb-pr-review', node.reviewState, REVIEW_LABELS[node.reviewState])
   )
   row.append(personChip(node.author))
-  row.append(chips(node, options.model))
+  row.append(chips(node, options.model, options.onIssueChip))
 
   if (options.onFocus) {
     const focus = el('button', 'ghb-pr-focus-btn', '聚焦')
@@ -278,16 +297,26 @@ function avatarColor(seed: string): string {
   return AVATAR_COLORS[hash % AVATAR_COLORS.length]
 }
 
-function chips(node: PrNode, model: BoardModel): HTMLElement {
+function chips(
+  node: PrNode,
+  model: BoardModel,
+  onIssueChip?: (number: number) => void
+): HTMLElement {
   const wrap = el('span', 'ghb-pr-chips')
 
   for (const issue of node.closesIssues) {
     const url = `${model.repo.url}/issues/${issue}`
     const chip = el('button', 'ghb-pr-chip ghb-pr-chip--issue', `关闭 #${issue}`)
     chip.type = 'button'
-    chip.title = `在 GitHub 打开 issue #${issue}`
+    chip.title = onIssueChip
+      ? `跳到 Issue 视图并聚焦 #${issue}`
+      : `在 GitHub 打开 issue #${issue}`
     chip.addEventListener('click', (event) => {
       event.stopPropagation()
+      if (onIssueChip) {
+        onIssueChip(issue)
+        return
+      }
       openExternal(url)
     })
     wrap.append(chip)
