@@ -420,7 +420,7 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
     children.push(
       state.view === 'issue'
         ? renderIssueSection(model, options.surface, signal)
-        : renderPrSection(model)
+        : renderPrSection(model, signal)
     )
 
     elements.body.replaceChildren(...children)
@@ -460,7 +460,7 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
     })
   }
 
-  function renderPrSection(model: BoardModel): HTMLElement {
+  function renderPrSection(model: BoardModel, signal: AbortSignal): HTMLElement {
     const host = el('div', 'ghb-pr-host')
     const prState: PrViewState = {
       layout: state.layouts.pr,
@@ -481,6 +481,7 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
       renderPrView(model, {
         surface: options.surface,
         state: prState,
+        signal,
         onChange,
         onIssueChip: (number) => jump('issue', number)
       })

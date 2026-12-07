@@ -17,4 +17,6 @@
 
 2026-12-07：v1 spec 发布为 [issue #1](https://github.com/a-RunShine/orca-github-board/issues/1)，拆成 11 张子 issue（#2–#12），带原生阻塞边。实现仍未开始，frontier 是 #2。
 
+2026-12-07：v1 实现完成并通过自用验收；两个入口、真实仓库和截图都跑通，记录见[实现与验收](../process/implementation.md)。
+
 相关：[关系范围](../decisions/relationship-scope.md)、[仓库绑定](../decisions/repo-binding.md)、[只读第一版](../decisions/read-only-v1.md)、[UI 形态](../decisions/ui-shape.md)。

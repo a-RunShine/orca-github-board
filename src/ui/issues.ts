@@ -100,13 +100,16 @@ export function renderIssueView(model: BoardModel, options: IssueViewOptions): H
     options.signal?.addEventListener('abort', () => observer.disconnect())
   }
 
+  // The narrow check watches the frame, the one box this render never mutates,
+  // so flipping the layout cannot feed back into its own observation.
   const narrow = deferred(() => {
+    if (!view.isConnected || view.clientWidth <= 0) return
     const value = view.clientWidth < NARROW_WIDTH ? 'true' : 'false'
     if (view.dataset.narrow !== value) view.dataset.narrow = value
   })
   if (typeof ResizeObserver === 'function') {
     const widthObserver = new ResizeObserver(narrow)
-    widthObserver.observe(view)
+    widthObserver.observe(document.body)
     options.signal?.addEventListener('abort', () => widthObserver.disconnect())
   }
   narrow()

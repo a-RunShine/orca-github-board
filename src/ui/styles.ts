@@ -3,6 +3,12 @@ export const FOREGROUND = 'var(--orca-foreground, #1f2328)'
 const BACKGROUND = 'var(--orca-background, #ffffff)'
 
 export const STYLES = `
+  /* The card/row padding must sit inside the width; with the default content-box
+     the padded body grew 20px wider than its column and clipped the row tails. */
+  *, *::before, *::after {
+    box-sizing: border-box;
+  }
+
   html, body, #app {
     height: 100%;
     margin: 0;
@@ -834,8 +840,9 @@ export const STYLES = `
   .ghb-issue-tail {
     flex: 0 1 auto;
     display: inline-flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 4px;
+    gap: 4px 4px;
     min-width: 0;
     max-width: 46%;
     overflow: hidden;
@@ -870,17 +877,21 @@ export const STYLES = `
     border-color: var(--ghb-pr-hover-border);
   }
 
+  /* An over-long owner/repo#N shrinks with an ellipsis instead of running past the row. */
   .ghb-cross-chip {
-    display: inline-flex;
-    align-items: center;
+    display: inline-block;
+    max-width: 100%;
     height: 17px;
     padding: 0 5px;
+    overflow: hidden;
     border: 1px dashed var(--ghb-line);
     border-radius: 4px;
     font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
     font-size: 9.5px;
+    line-height: 15px;
     font-weight: 400;
     color: var(--ghb-muted);
+    text-overflow: ellipsis;
     white-space: nowrap;
   }
 
@@ -1126,7 +1137,8 @@ export const STYLES = `
   .ghb-pr-chips {
     flex: 0 1 auto;
     display: inline-flex;
-    gap: 4px;
+    flex-wrap: wrap;
+    gap: 4px 4px;
     min-width: 0;
     max-width: 42%;
     overflow: hidden;
@@ -1152,10 +1164,15 @@ export const STYLES = `
   }
 
   .ghb-pr-chip--cross {
+    display: inline-block;
+    max-width: 100%;
+    overflow: hidden;
     border-style: dashed;
     border-color: var(--ghb-soft-border);
     background: transparent;
     color: var(--ghb-muted);
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .ghb-pr-lines {
