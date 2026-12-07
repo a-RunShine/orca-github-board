@@ -1,5 +1,13 @@
 import '../protocol.ts'
-import type { BoardError, BoardModel, BoardResult } from '../worker/model.ts'
+import type {
+  BoardError,
+  BoardModel,
+  BoardResult,
+  IssueNode,
+  IssueWorkState,
+  PrNode,
+  PrStatus
+} from '../worker/model.ts'
 import { followTheme, installFrameStyles } from './styles.ts'
 
 export type BoardSurface = 'panel' | 'editor'
@@ -77,22 +85,107 @@ function showLoading(elements: Elements): void {
   elements.body.replaceChildren(el('p', 'ghb-status', '正在读取工作区…'))
 }
 
-function showPlaceholder(elements: Elements, model: BoardModel): void {
+const ISSUE_STATE_LABELS: Record<IssueWorkState, string> = {
+  todo: '待办',
+  in_progress: '进行中',
+  in_review: '待评审',
+  closed: '已关闭'
+}
+
+const PR_STATUS_LABELS: Record<PrStatus, string> = {
+  draft: '草稿',
+  open: '开放',
+  review: '待评审',
+  merged: '已合并',
+  closed: '已关闭'
+}
+
+function showModel(elements: Elements, model: BoardModel): void {
   elements.repo.textContent = `${model.repo.owner}/${model.repo.name}`
   elements.repo.title = model.repo.url
   elements.demo.hidden = !model.demo
 
-  const box = el('div', 'ghb-placeholder')
-  box.append(
-    el('div', 'ghb-mark', '#'),
-    el('h2', 'ghb-empty-title', '看板骨架已就绪'),
-    el(
-      'p',
-      'ghb-empty-text',
-      '还没有读取 GitHub 数据。issue、PR 和它们之间的关系会显示在这里。'
+  if (model.issues.length === 0 && model.prs.length === 0) {
+    const box = el('div', 'ghb-placeholder')
+    box.append(
+      el('div', 'ghb-mark', '#'),
+      el('h2', 'ghb-empty-title', model.empty ? '还没有 open issue 或 PR' : '没有可显示的项'),
+      el(
+        'p',
+        'ghb-empty-text',
+        model.empty
+          ? '这个仓库目前没有打开的 issue 或 PR。'
+          : '打开「显示已关闭」后才能看到已关闭的项。'
+      )
     )
+    elements.body.replaceChildren(box)
+    return
+  }
+
+  const counts = el(
+    'p',
+    'ghb-counts',
+    `开放 issue ${model.counts.openIssues} · 开放 PR ${model.counts.openPrs} · 刷新于 ${formatTime(model.fetchedAt)}`
   )
-  elements.body.replaceChildren(box)
+  const children: HTMLElement[] = [counts]
+
+  if (model.issues.length > 0) {
+    children.push(el('h2', 'ghb-section-title', `Issue（${model.issues.length}）`))
+    const list = el('div', 'ghb-list')
+    for (const issue of model.issues) list.append(issueRow(issue))
+    children.push(list)
+  }
+
+  if (model.prs.length > 0) {
+    children.push(el('h2', 'ghb-section-title', `PR（${model.prs.length}）`))
+    const list = el('div', 'ghb-list')
+    for (const pr of model.prs) list.append(prRow(pr))
+    children.push(list)
+  }
+
+  elements.body.replaceChildren(...children)
+}
+
+function issueRow(issue: IssueNode): HTMLElement {
+  const row = rowButton(issue.url)
+  row.append(
+    el('span', 'ghb-row-number', `#${issue.number}`),
+    el('span', 'ghb-row-title', issue.title),
+    el('span', 'ghb-row-state', ISSUE_STATE_LABELS[issue.workState] ?? issue.workState),
+    el('span', 'ghb-row-people', peopleText(issue.assignees.map((person) => person.name ?? person.login)))
+  )
+  return row
+}
+
+function prRow(pr: PrNode): HTMLElement {
+  const row = rowButton(pr.url)
+  row.append(
+    el('span', 'ghb-row-number', `#${pr.number}`),
+    el('span', 'ghb-row-title', pr.title),
+    el('span', 'ghb-row-state', PR_STATUS_LABELS[pr.status] ?? pr.status),
+    el('span', 'ghb-row-people', peopleText(pr.author ? [pr.author.name ?? pr.author.login] : []))
+  )
+  return row
+}
+
+function rowButton(url: string): HTMLButtonElement {
+  const row = el('button', 'ghb-row')
+  row.type = 'button'
+  row.title = url
+  row.addEventListener('click', () => {
+    void orca.shell.openExternal(url)
+  })
+  return row
+}
+
+function peopleText(names: string[]): string {
+  return names.length > 0 ? names.join('、') : '未分配'
+}
+
+function formatTime(iso: string): string {
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return '未知时间'
+  return date.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
 }
 
 function showError(elements: Elements, error: BoardError): void {
@@ -130,7 +223,7 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
       return
     }
     if (result.ok) {
-      showPlaceholder(elements, result.model)
+      showModel(elements, result.model)
     } else {
       showError(elements, result.error)
     }

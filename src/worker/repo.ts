@@ -118,16 +118,23 @@ async function findRemoteUrl(workspacePath: string): Promise<string | null> {
   return null
 }
 
+const GIT_TIMEOUT_MS = 5_000
+
 function runGit(args: string[], cwd: string): Promise<string | null> {
   return new Promise((resolve) => {
-    execFile('git', args, { cwd, windowsHide: true }, (error, stdout) => {
-      if (error) {
-        resolve(null)
-        return
+    execFile(
+      'git',
+      args,
+      { cwd, windowsHide: true, timeout: GIT_TIMEOUT_MS, maxBuffer: 256 * 1024 },
+      (error, stdout) => {
+        if (error) {
+          resolve(null)
+          return
+        }
+        const value = stdout.trim()
+        resolve(value ? value : null)
       }
-      const value = stdout.trim()
-      resolve(value ? value : null)
-    })
+    )
   })
 }
 

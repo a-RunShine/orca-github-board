@@ -6,6 +6,30 @@ import { join } from 'node:path'
 import * as main from '../src/worker/main.ts'
 
 const dirs: string[] = []
+const fetchRestores: (() => void)[] = []
+
+/** Answers both board queries with an empty repository unless nodes are given. */
+function stubGraphQL(data: { issues?: unknown[]; prs?: unknown[] } = {}): void {
+  const original = globalThis.fetch
+  globalThis.fetch = (async (_url: string | URL | Request, init?: RequestInit) => {
+    const body = JSON.parse(String(init?.body)) as { operationName?: string }
+    const connection = (nodes: unknown[]) => ({
+      pageInfo: { hasNextPage: false, endCursor: null },
+      nodes
+    })
+    const repository =
+      body.operationName === 'BoardPullRequests'
+        ? { pullRequests: connection(data.prs ?? []) }
+        : { issues: connection(data.issues ?? []) }
+    return new Response(JSON.stringify({ data: { repository } }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' }
+    })
+  }) as typeof fetch
+  fetchRestores.push(() => {
+    globalThis.fetch = original
+  })
+}
 
 function tempDir(): string {
   const dir = mkdtempSync(join(tmpdir(), 'ghboard-test-'))
@@ -55,12 +79,16 @@ function hostFor(workspace: { id: string; path: string }, settings: Record<strin
 }
 
 afterEach(() => {
+  for (const restore of fetchRestores.splice(0)) restore()
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true })
 })
 
-test('board.get returns a placeholder model bound to the workspace GitHub repo', async () => {
+test('board.get returns a model bound to the workspace GitHub repo', async () => {
   const workspace = workspaceWithRemote('https://github.com/acme/widgets.git')
-  const worker = await mountWorker(main, { host: hostFor(workspace) })
+  stubGraphQL()
+  const worker = await mountWorker(main, {
+    host: hostFor(workspace, { githubToken: 'test-token' })
+  })
 
   const result = await worker.request('board.get', {})
 
@@ -127,7 +155,8 @@ test('board.get resolves a linked worktree through the main repository remote', 
   const mainRepo = repoWithCommit('https://github.com/acme/widgets.git')
   const worktree = join(tempDir(), 'feature')
   git(mainRepo, 'worktree', 'add', '-q', worktree, '-b', 'feature')
-  const host = hostFor({ id: 'w2', path: worktree })
+  stubGraphQL()
+  const host = hostFor({ id: 'w2', path: worktree }, { githubToken: 'test-token' })
   const worker = await mountWorker(main, { host })
 
   const result = await worker.request('board.get', {})
@@ -143,7 +172,10 @@ test('board.get resolves a linked worktree through the main repository remote', 
 
 test('board.get accepts ssh remotes', async () => {
   const workspace = workspaceWithRemote('ssh://git@github.com/acme/widgets.git')
-  const worker = await mountWorker(main, { host: hostFor(workspace) })
+  stubGraphQL()
+  const worker = await mountWorker(main, {
+    host: hostFor(workspace, { githubToken: 'test-token' })
+  })
 
   const result = await worker.request('board.get', {})
 
@@ -177,8 +209,9 @@ test('board.get reports not_github_remote for another host', async () => {
 
 test('repoOverride replaces the workspace remote', async () => {
   const workspace = workspaceWithRemote('https://gitlab.com/acme/widgets.git')
+  stubGraphQL()
   const worker = await mountWorker(main, {
-    host: hostFor(workspace, { repoOverride: 'octo/demo' })
+    host: hostFor(workspace, { repoOverride: 'octo/demo', githubToken: 'test-token' })
   })
 
   const result = await worker.request('board.get', {})
@@ -204,7 +237,7 @@ test('board.get reports no_workspace when nothing is focused', async () => {
   assert.equal(result.error.code, 'no_workspace')
 })
 
-test('neither entry point issues a network request', async () => {
+test('the open command and demo mode issue no network request', async () => {
   const workspace = workspaceWithRemote('https://github.com/acme/widgets.git')
   const host = hostFor(workspace)
   host.respond('editor.open', { opened: true })
@@ -217,9 +250,10 @@ test('neither entry point issues a network request', async () => {
   }) as typeof fetch
 
   try {
-    const board = await worker.request('board.get', {})
+    const demo = await worker.request('board.get', { demo: true })
     const opened = await worker.command('githubBoard.open')
-    assert.equal(board.ok, true)
+    assert.equal(demo.ok, true)
+    if (demo.ok) assert.equal(demo.model.demo, true)
     assert.equal((opened as { ok: boolean }).ok, true)
   } finally {
     globalThis.fetch = originalFetch
