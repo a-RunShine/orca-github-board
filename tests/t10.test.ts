@@ -106,6 +106,9 @@ test('the demo fixture shows deep execution-order waves, cross-epic blocking and
     groups.find((group) => group.key === 'epic:105')?.waves.map((wave) => wave.index),
     [1, 2, 3]
   )
+  // Epic roots #101 and #105 are block titles, not wave rows.
+  assert.equal(waveOf(101).group, undefined)
+  assert.equal(waveOf(105).group, undefined)
 
   // The fixture keeps one blocked pair in a cycle for the cycle hint.
   assert.ok(waves.some((wave) => wave.cycle === true))

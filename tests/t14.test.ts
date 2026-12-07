@@ -171,17 +171,15 @@ test('board.get layers visible issues into global waves grouped by epic', async 
       { key: 'orphan', title: '未归入 epic', kind: 'orphan' }
     ]
   )
+  // The epic roots #100 and #200 head their blocks; they take no wave slot.
   assert.deepEqual(groupsOf(model)[0].waves, [
-    { index: 1, issueNumbers: [100, 101] },
+    { index: 1, issueNumbers: [101] },
     { index: 2, issueNumbers: [102] },
     { index: 3, issueNumbers: [103] }
   ])
   // #201 waits on #102, which is itself in the global second wave; the empty
-  // second wave for this epic is simply absent, so the index jumps to 3.
-  assert.deepEqual(groupsOf(model)[1].waves, [
-    { index: 1, issueNumbers: [200] },
-    { index: 3, issueNumbers: [201] }
-  ])
+  // first and second waves for this epic are simply absent, so the index is 3.
+  assert.deepEqual(groupsOf(model)[1].waves, [{ index: 3, issueNumbers: [201] }])
   assert.deepEqual(groupsOf(model)[2].waves, [
     { index: 1, issueNumbers: [300] },
     { index: 2, issueNumbers: [301] }
@@ -191,6 +189,12 @@ test('board.get layers visible issues into global waves grouped by epic', async 
     groupsOf(model).map((group) => group.key),
     model.issueGroups.map((group) => group.key)
   )
+  // Epic roots are block titles, not wave rows.
+  const allWaveNumbers = groupsOf(model).flatMap((group) =>
+    group.waves.flatMap((wave) => wave.issueNumbers)
+  )
+  assert.equal(allWaveNumbers.includes(100), false)
+  assert.equal(allWaveNumbers.includes(200), false)
 })
 
 test('cross-repository blockers become chips but never change the waves', async () => {
