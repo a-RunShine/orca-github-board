@@ -284,10 +284,13 @@ test('a GraphQL error for the stack field falls back to base/head inference', as
     [[201, 202]]
   )
   assert.deepEqual(pr(result.model, 202).stack, [201, 202])
+  // The optional stack query failed once; the core query never carries the stack field.
+  const stackCalls = calls.filter((call) => call.operationName === 'BoardPullRequestStacks')
+  assert.equal(stackCalls.length, 1)
+  assert.equal(stackCalls[0].query.includes('stack {'), true)
   const prCalls = calls.filter((call) => call.operationName === 'BoardPullRequests')
-  assert.equal(prCalls.length, 2)
-  assert.equal(prCalls[0].query.includes('stack {'), true)
-  assert.equal(prCalls[1].query.includes('stack {'), false)
+  assert.equal(prCalls.length, 1)
+  assert.equal(prCalls[0].query.includes('stack {'), false)
 })
 
 // --- grouping ---

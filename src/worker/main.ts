@@ -9,13 +9,11 @@ import { cacheMode, cacheTtlMs, isFresh, readCache, writeCache } from './cache.t
 import { demoModel, isDemoVariant, type DemoVariant } from './demo.ts'
 import { messageOf } from './errors.ts'
 import { fetchGitHubData } from './github.ts'
-import type { BoardError, BoardModel, BoardResult, RepoRef } from './model.ts'
+import type { BoardError, BoardModel, BoardResult } from './model.ts'
 import {
   listWorkspaceRepos,
-  readRepoOverride,
   readWorkspace,
-  repoFromOverride,
-  resolveRepo
+  resolveTargetRepo
 } from './repo.ts'
 
 const POINTER_RELATIVE_PATH = join('.orca', 'board.ghboard')
@@ -61,19 +59,24 @@ export default function activate(orca: OrcaWorkerApi): void {
       const auth = await resolveToken(orca)
       if (!auth.ok) return fallback(auth.error)
 
-      const fetched = await fetchGitHubData({
-        repo: repo.repo,
-        token: auth.token,
-        includeClosed,
-        signal: context?.signal
-      })
+      const fetched = await fetchGitHubData(
+        {
+          repo: repo.repo,
+          token: auth.token,
+          includeClosed,
+          signal: context?.signal
+        },
+        { log: (message) => orca.log(message) }
+      )
       if (!fetched.ok) return fallback(fetched.error)
 
       const model = buildModel({
         ...fetched.data,
         repo: repo.repo,
         includeClosed,
-        currentBranch
+        currentBranch,
+        totalIssues: fetched.totals.issues,
+        totalPrs: fetched.totals.prs
       })
       await writeCache(orca, repo.repo, mode, { model, fetchedAt: model.fetchedAt })
       return { ok: true, model }
@@ -146,27 +149,12 @@ export default function activate(orca: OrcaWorkerApi): void {
     }
     return { ok: true, path: POINTER_RELATIVE_PATH }
   })
-}
 
-type RepoResult = { ok: true; repo: RepoRef } | { ok: false; error: BoardError }
-
-/**
- * The repo the board should show: the explicit override when set, otherwise the
- * focused workspace's remote. An override means no workspace is required.
- */
-async function resolveTargetRepo(orca: OrcaWorkerApi): Promise<RepoResult> {
-  const override = await readRepoOverride(orca)
-  if (override) {
-    const repo = repoFromOverride(override)
-    if (!repo) {
-      return { ok: false, error: { code: 'unknown', message: '仓库覆盖格式应为 owner/name。' } }
-    }
-    return { ok: true, repo }
-  }
-
-  const workspace = await readWorkspace(orca)
-  if (!workspace.ok) return workspace
-  return resolveRepo(orca, workspace.workspace.path)
+  // Tells every open board surface to refetch; the panels subscribe to this event.
+  orca.commands.register('githubBoard.refresh', async () => {
+    orca.panels.post('board.refresh', {})
+    return { ok: true }
+  })
 }
 
 /** The focused workspace's branch, used to pick the PR the board focuses first. */

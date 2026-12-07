@@ -1,4 +1,7 @@
-import type { BoardModel, Person, PrGroup, PrNode, PrStatus } from '../worker/model.ts'
+import type { BoardModel, Person, PrGroup, PrNode } from '../worker/model.ts'
+import type { BoardSurface } from './board.ts'
+import { element as el, round, svgElement as svgEl, svgPath } from './dom.ts'
+import { PR_STATUS_LABELS, REVIEW_STATE_LABELS, prEmptyText } from './labels.ts'
 import {
   ensurePrFocus,
   focusPr,
@@ -18,7 +21,7 @@ export function createPrViewState(model: BoardModel): PrViewState {
 }
 
 export type PrViewOptions = {
-  surface?: 'panel' | 'editor'
+  surface?: BoardSurface
   state?: PrViewState
   /** Aborted when the caller repaints the body; disconnects the media observers. */
   signal?: AbortSignal
@@ -28,21 +31,6 @@ export type PrViewOptions = {
   onIssueChip?: (number: number) => void
 }
 
-const STATUS_LABELS: Record<PrStatus, string> = {
-  draft: '草稿',
-  open: '开放',
-  review: '待评审',
-  merged: '已合并',
-  closed: '已关闭'
-}
-
-const REVIEW_LABELS: Record<PrNode['reviewState'], string> = {
-  none: '未评审',
-  pending: '等待评审',
-  approved: '已通过',
-  changes_requested: '需修改'
-}
-
 const GROUP_KIND_LABELS: Record<PrGroup['kind'], string> = {
   stack: '栈',
   issue: 'issue',
@@ -50,26 +38,6 @@ const GROUP_KIND_LABELS: Record<PrGroup['kind'], string> = {
 }
 
 const AVATAR_COLORS = ['#5f7d9b', '#8a7a5f', '#6f8a78', '#8a6f8a', '#9b6b5f', '#5f8a8a']
-
-function el<K extends keyof HTMLElementTagNameMap>(
-  tag: K,
-  className: string,
-  text?: string
-): HTMLElementTagNameMap[K] {
-  const node = document.createElement(tag)
-  node.className = className
-  if (text !== undefined) node.textContent = text
-  return node
-}
-
-function svgEl<K extends keyof SVGElementTagNameMap>(
-  tag: K,
-  className: string
-): SVGElementTagNameMap[K] {
-  const node = document.createElementNS('http://www.w3.org/2000/svg', tag)
-  node.setAttribute('class', className)
-  return node
-}
 
 function openExternal(url: string): void {
   void orca.shell?.openExternal(url)
@@ -96,7 +64,9 @@ export function renderPrView(model: BoardModel, options: PrViewOptions = {}): HT
           onShowTree: () => {
             state.layout = 'tree'
             repaint()
-          }
+          },
+          // A tail issue chip jumps within the board, exactly like the tree's chips.
+          onIssueChip: options.onIssueChip
         })
       )
       return
@@ -131,7 +101,7 @@ export function renderPrView(model: BoardModel, options: PrViewOptions = {}): HT
 function renderPrTree(
   model: BoardModel,
   options: {
-    surface?: 'panel' | 'editor'
+    surface?: BoardSurface
     signal?: AbortSignal
     onFocus?: (number: number) => void
     onIssueChip?: (number: number) => void
@@ -168,19 +138,25 @@ function renderPrTree(
 }
 
 function emptyState(model: BoardModel): HTMLElement {
+  const copy = prEmptyText(model)
   const box = el('div', 'ghb-pr-empty')
-  const hidden = model.counts.hiddenPrs
   box.append(
-    el('p', 'ghb-pr-empty-title', hidden > 0 ? '没有打开的 PR' : '还没有 PR'),
-    el(
-      'p',
-      'ghb-pr-empty-text',
-      hidden > 0
-        ? `有 ${hidden} 个已关闭或已合并的 PR 被隐藏，打开顶部的「显示已关闭」查看。`
-        : '这个仓库目前没有 pull request。'
-    )
+    el('p', 'ghb-pr-empty-title', copy.title),
+    el('p', 'ghb-pr-empty-text', copy.text)
   )
   return box
+}
+
+/**
+ * The visible relation cue for one PR row. A stack row shows its position ("栈 2/3");
+ * a multi-PR issue group shows "同 issue 2/3". Standalone rows get null. Kept pure so
+ * the narrow-panel cue is testable without a DOM.
+ */
+export function prRelationHint(group: PrGroup, index: number): string | null {
+  const total = group.prNumbers.length
+  if (group.kind === 'stack') return `栈 ${index + 1}/${total}`
+  if (group.kind === 'issue' && total > 1) return `同 issue ${index + 1}/${total}`
+  return null
 }
 
 function renderGroup(
@@ -211,6 +187,7 @@ function renderGroup(
     rows.append(
       prRow(node, {
         depth: showDepth ? index : 0,
+        relation: prRelationHint(group, index),
         model,
         onFocus: options.onFocus,
         onIssueChip: options.onIssueChip
@@ -225,6 +202,7 @@ function prRow(
   node: PrNode,
   options: {
     depth: number
+    relation?: string | null
     model: BoardModel
     onFocus?: (number: number) => void
     onIssueChip?: (number: number) => void
@@ -238,7 +216,7 @@ function prRow(
   row.title = node.url
   row.setAttribute(
     'aria-label',
-    `#${node.number} ${node.title}，${STATUS_LABELS[node.status]}，${REVIEW_LABELS[node.reviewState]}`
+    `#${node.number} ${node.title}，${PR_STATUS_LABELS[node.status]}，${REVIEW_STATE_LABELS[node.reviewState]}`
   )
   if (options.depth > 0) row.style.setProperty('--ghb-depth', String(options.depth))
 
@@ -251,11 +229,13 @@ function prRow(
     }
   })
 
+  row.append(el('span', 'ghb-pr-number', `#${node.number}`))
+  // Kept in the row (not only in the SVG lines) so narrow panels still show the relation.
+  if (options.relation) row.append(el('span', 'ghb-pr-rel', options.relation))
   row.append(
-    el('span', 'ghb-pr-number', `#${node.number}`),
     el('span', 'ghb-pr-title', node.title),
-    badge('ghb-pr-state', node.status, STATUS_LABELS[node.status]),
-    badge('ghb-pr-review', node.reviewState, REVIEW_LABELS[node.reviewState])
+    badge('ghb-pr-state', node.status, PR_STATUS_LABELS[node.status]),
+    badge('ghb-pr-review', node.reviewState, REVIEW_STATE_LABELS[node.reviewState])
   )
   row.append(personChip(node.author))
   row.append(chips(node, options.model, options.onIssueChip))
@@ -423,7 +403,7 @@ function drawLines(tree: HTMLElement, svg: SVGSVGElement, model: BoardModel): vo
       const x = to.left + to.depth * 18 - 6
       const y1 = (from.top + from.bottom) / 2
       const y2 = (to.top + to.bottom) / 2
-      svg.append(linePath(`M ${round(x)} ${round(y1)} L ${round(x)} ${round(y2)}`, 'ghb-pr-line ghb-pr-line--stack'))
+      svg.append(svgPath(`M ${round(x)} ${round(y1)} L ${round(x)} ${round(y2)}`, 'ghb-pr-line ghb-pr-line--stack'))
       continue
     }
 
@@ -433,7 +413,7 @@ function drawLines(tree: HTMLElement, svg: SVGSVGElement, model: BoardModel): vo
     const y1 = (from.top + from.bottom) / 2
     const y2 = (to.top + to.bottom) / 2
     svg.append(
-      linePath(
+      svgPath(
         `M ${round(startX)} ${round(y1)} C ${round(control)} ${round(y1)}, ${round(control)} ${round(y2)}, ${round(endX)} ${round(y2)}`,
         'ghb-pr-line ghb-pr-line--soft'
       )
@@ -441,13 +421,3 @@ function drawLines(tree: HTMLElement, svg: SVGSVGElement, model: BoardModel): vo
   }
 }
 
-function linePath(d: string, className: string): SVGPathElement {
-  const path = svgEl('path', className)
-  path.setAttribute('d', d)
-  path.setAttribute('fill', 'none')
-  return path
-}
-
-function round(value: number): number {
-  return Math.round(value * 10) / 10
-}

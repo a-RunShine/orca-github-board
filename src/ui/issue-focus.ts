@@ -1,11 +1,7 @@
-import type {
-  BoardModel,
-  IssueNode,
-  IssueWorkState,
-  PrNode,
-  PrStatus
-} from '../worker/model.ts'
+import type { BoardModel, IssueNode, IssueWorkState, PrNode } from '../worker/model.ts'
 import type { BoardSurface } from './board.ts'
+import { element, round, svgElement } from './dom.ts'
+import { ISSUE_WORK_STATE_LABELS, PR_STATUS_LABELS } from './labels.ts'
 
 /**
  * Where the issue focus view is looking. `history` is the breadcrumb trail: the
@@ -81,7 +77,6 @@ function isNewer(candidate: IssueNode, current: IssueNode): boolean {
 
 // --- rendering ---
 
-const SVG_NS = 'http://www.w3.org/2000/svg'
 const NARROW_WIDTH = 480
 
 const RELATION_COLORS = {
@@ -89,21 +84,6 @@ const RELATION_COLORS = {
   blocks: '#b4573a',
   closes: '#7a5fa8'
 } as const
-
-const WORK_STATE_LABELS: Record<IssueWorkState, string> = {
-  todo: '待办',
-  in_progress: '进行中',
-  in_review: '待评审',
-  closed: '已关闭'
-}
-
-const PR_STATUS_LABELS: Record<PrStatus, string> = {
-  draft: '草稿',
-  open: '开放',
-  review: '待评审',
-  merged: '已合并',
-  closed: '已关闭'
-}
 
 export type IssueFocusOptions = {
   surface: BoardSurface
@@ -360,6 +340,21 @@ function relationColumn(
   return column
 }
 
+/** A card click moves the focus (spec 46); GitHub stays reachable through this explicit action. */
+function openButton(url: string): HTMLButtonElement {
+  const button = element('button', 'ghb-focus-open', '在 GitHub 打开')
+  button.type = 'button'
+  button.title = url
+  button.addEventListener('click', (event) => {
+    event.stopPropagation()
+    void orca.shell?.openExternal(url)
+  })
+  button.addEventListener('keydown', (event) => {
+    event.stopPropagation()
+  })
+  return button
+}
+
 function issueCard(
   issue: IssueNode,
   roles: string[],
@@ -369,21 +364,19 @@ function issueCard(
   card.dataset.issue = String(issue.number)
   card.setAttribute('role', 'button')
   card.tabIndex = 0
-  card.title = issue.url
+  card.title = `把 #${issue.number} 移到中间`
   card.setAttribute(
     'aria-label',
-    `#${issue.number} ${issue.title}，${WORK_STATE_LABELS[issue.workState]}`
+    `把 #${issue.number} ${issue.title} 移到中间，${ISSUE_WORK_STATE_LABELS[issue.workState]}`
   )
   card.style.boxShadow = `inset 2px 0 0 ${roleColor(roles)}`
 
-  const open = (): void => {
-    void orca.shell?.openExternal(issue.url)
-  }
-  card.addEventListener('click', open)
+  const move = (): void => moveTo(issue.number)
+  card.addEventListener('click', move)
   card.addEventListener('keydown', (event) => {
     if (event.key !== 'Enter' && event.key !== ' ') return
     event.preventDefault()
-    open()
+    move()
   })
 
   const tag = element('div', 'ghb-focus-node-tag')
@@ -397,21 +390,10 @@ function issueCard(
   const meta = element('div', 'ghb-focus-node-meta')
   meta.append(
     workStateBadge(issue.workState),
-    element('span', 'ghb-focus-people', peopleText(issue.assignees.map(personName)))
+    element('span', 'ghb-focus-people', peopleText(issue.assignees.map(personName))),
+    openButton(issue.url)
   )
   card.append(meta)
-
-  const move = element('button', 'ghb-focus-move', '聚焦')
-  move.type = 'button'
-  move.title = `把 #${issue.number} 移到中间`
-  move.addEventListener('click', (event) => {
-    event.stopPropagation()
-    moveTo(issue.number)
-  })
-  move.addEventListener('keydown', (event) => {
-    event.stopPropagation()
-  })
-  card.append(move)
   return card
 }
 
@@ -425,23 +407,7 @@ function centerColumn(issue: IssueNode): HTMLElement {
 
   const card = element('article', 'ghb-focus-card')
   card.dataset.issue = String(issue.number)
-  card.setAttribute('role', 'button')
-  card.tabIndex = 0
-  card.title = issue.url
-  card.setAttribute(
-    'aria-label',
-    `焦点 issue #${issue.number} ${issue.title}`
-  )
-
-  const open = (): void => {
-    void orca.shell?.openExternal(issue.url)
-  }
-  card.addEventListener('click', open)
-  card.addEventListener('keydown', (event) => {
-    if (event.key !== 'Enter' && event.key !== ' ') return
-    event.preventDefault()
-    open()
-  })
+  card.setAttribute('aria-label', `焦点 issue #${issue.number} ${issue.title}`)
 
   const tag = element('div', 'ghb-focus-card-tag')
   tag.append(element('span', 'ghb-focus-num', `#${issue.number}`), element('span', '', 'Issue'))
@@ -465,13 +431,7 @@ function centerColumn(issue: IssueNode): HTMLElement {
     )
   }
 
-  card.append(
-    tag,
-    title,
-    labels,
-    meta,
-    element('p', 'ghb-focus-hint', '点击卡片在 GitHub 打开')
-  )
+  card.append(tag, title, labels, meta, openButton(issue.url))
   column.append(card)
   return column
 }
@@ -646,10 +606,10 @@ function minimap(
 }
 
 function workStateBadge(state: IssueWorkState): HTMLElement {
-  return element('span', `ghb-work-state ghb-state-${state}`, WORK_STATE_LABELS[state])
+  return element('span', `ghb-work-state ghb-state-${state}`, ISSUE_WORK_STATE_LABELS[state])
 }
 
-function prStatusBadge(status: PrStatus): HTMLElement {
+function prStatusBadge(status: PrNode['status']): HTMLElement {
   const badge = element('span', 'ghb-pr-state', PR_STATUS_LABELS[status])
   badge.dataset.value = status
   return badge
@@ -674,23 +634,4 @@ function peopleText(names: string[]): string {
 
 function personName(person: { login: string; name: string | null }): string {
   return person.name ?? person.login
-}
-
-function round(value: number): number {
-  return Math.round(value * 10) / 10
-}
-
-function element<K extends keyof HTMLElementTagNameMap>(
-  tag: K,
-  className: string,
-  text?: string
-): HTMLElementTagNameMap[K] {
-  const node = document.createElement(tag)
-  node.className = className
-  if (text !== undefined) node.textContent = text
-  return node
-}
-
-function svgElement<K extends keyof SVGElementTagNameMap>(tag: K): SVGElementTagNameMap[K] {
-  return document.createElementNS(SVG_NS, tag)
 }

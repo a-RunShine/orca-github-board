@@ -145,7 +145,7 @@ test('a fresh cache answers the second board.get without calling GitHub', async 
   const first = await worker.request('board.get', {})
   assert.equal(first.ok, true)
   const callsAfterFirst = calls.length
-  assert.equal(callsAfterFirst, 2)
+  assert.equal(callsAfterFirst, 4)
 
   const second = await worker.request('board.get', {})
 
@@ -190,7 +190,7 @@ test('refresh: true skips a fresh cache and requests again', async () => {
   const second = await worker.request('board.get', { refresh: true })
 
   assert.equal(second.ok, true)
-  assert.equal(calls.length, callsAfterFirst + 2)
+  assert.equal(calls.length, callsAfterFirst + 4)
 })
 
 test('the open and all caches are kept apart', async () => {
@@ -298,14 +298,14 @@ test('caches do not leak between repositories', async () => {
   if (!firstBeta.ok) return
   assert.equal(firstBeta.model.repo.name, 'beta')
   assert.deepEqual(firstBeta.model.issues.map((issue) => issue.number), [2])
-  assert.equal(calls.length, callsAfterAlpha + 2)
+  assert.equal(calls.length, callsAfterAlpha + 4)
 
   pointAt(host, alpha)
   const cachedAlpha = await worker.request('board.get', {})
 
   assert.equal(cachedAlpha.ok, true)
   if (!cachedAlpha.ok) return
-  assert.equal(calls.length, callsAfterAlpha + 2)
+  assert.equal(calls.length, callsAfterAlpha + 4)
   assert.equal(cachedAlpha.model.repo.name, 'alpha')
   assert.deepEqual(cachedAlpha.model.issues.map((issue) => issue.number), [1])
   assert.ok(cacheOf(host, 'board.cache.acme.alpha.open'))

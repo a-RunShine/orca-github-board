@@ -1,5 +1,7 @@
-import type { BoardModel, IssueGroup, IssueNode, IssueWorkState, RelationEdge } from '../worker/model.ts'
+import type { BoardModel, IssueGroup, IssueNode, RelationEdge } from '../worker/model.ts'
 import type { BoardSurface } from './board.ts'
+import { element, round, svgElement, svgPath } from './dom.ts'
+import { ISSUE_WORK_STATE_LABELS, issueEmptyText } from './labels.ts'
 
 export type IssueViewOptions = {
   surface: BoardSurface
@@ -11,15 +13,7 @@ export type IssueViewOptions = {
   onPrChip?: (number: number) => void
 }
 
-const SVG_NS = 'http://www.w3.org/2000/svg'
 const NARROW_WIDTH = 480
-
-const WORK_STATE_LABELS: Record<IssueWorkState, string> = {
-  todo: '待办',
-  in_progress: '进行中',
-  in_review: '待评审',
-  closed: '已关闭'
-}
 
 let markerSequence = 0
 
@@ -58,7 +52,7 @@ export function renderIssueView(model: BoardModel, options: IssueViewOptions): H
   }
 
   if (model.issues.length === 0) {
-    content.append(emptyState(options))
+    content.append(emptyState(model, options))
   }
 
   const layer = svgElement('svg')
@@ -185,21 +179,12 @@ function renderLeftovers(
   return section
 }
 
-function emptyState(options: IssueViewOptions): HTMLElement {
+function emptyState(model: BoardModel, options: IssueViewOptions): HTMLElement {
+  const copy = issueEmptyText(model, options.showClosed)
   const box = element('div', 'ghb-issue-empty')
   box.append(
-    element(
-      'p',
-      'ghb-empty-title',
-      options.showClosed ? '这个仓库还没有 issue' : '还没有 open issue'
-    ),
-    element(
-      'p',
-      'ghb-empty-text',
-      options.showClosed
-        ? '这个仓库目前没有 issue。'
-        : '已关闭的 issue 默认隐藏；打开上面的「显示已关闭」可以查看。'
-    )
+    element('p', 'ghb-empty-title', copy.title),
+    element('p', 'ghb-empty-text', copy.text)
   )
   return box
 }
@@ -218,7 +203,7 @@ function fillIssueRow(
   row.title = issue.url
   row.setAttribute(
     'aria-label',
-    `#${issue.number} ${issue.title}，${WORK_STATE_LABELS[issue.workState]}`
+    `#${issue.number} ${issue.title}，${ISSUE_WORK_STATE_LABELS[issue.workState]}`
   )
 
   const open = (): void => {
@@ -246,7 +231,7 @@ function fillIssueRow(
   const state = element(
     'span',
     `ghb-work-state ghb-state-${issue.workState}`,
-    WORK_STATE_LABELS[issue.workState]
+    ISSUE_WORK_STATE_LABELS[issue.workState]
   )
   row.append(state)
 
@@ -413,42 +398,17 @@ function relationPath(
   const end = to.top + to.height / 2
   if (Math.abs(end - start) < 2) return null
 
-  const path = svgElement('path')
-  path.setAttribute('fill', 'none')
   if (style === 'blocks') {
     // Runs down the left gutter, pointing at the blocked issue.
-    path.setAttribute('class', 'ghb-edge-blocks')
-    path.setAttribute(
-      'd',
-      `M 20 ${round(start)} C 4 ${round(start)}, 4 ${round(end)}, 20 ${round(end)}`
-    )
-  } else {
-    // Dashed bracket on the right edge for duplicate / related links.
-    const x = Math.max(24, width - 12)
-    path.setAttribute('class', 'ghb-edge-soft')
-    path.setAttribute(
-      'd',
-      `M ${round(x)} ${round(start)} C ${round(width - 1)} ${round(start)}, ${round(width - 1)} ${round(end)}, ${round(x)} ${round(end)}`
+    return svgPath(
+      `M 20 ${round(start)} C 4 ${round(start)}, 4 ${round(end)}, 20 ${round(end)}`,
+      'ghb-edge-blocks'
     )
   }
-  return path
-}
-
-function round(value: number): number {
-  return Math.round(value * 10) / 10
-}
-
-function element<K extends keyof HTMLElementTagNameMap>(
-  tag: K,
-  className: string,
-  text?: string
-): HTMLElementTagNameMap[K] {
-  const node = document.createElement(tag)
-  node.className = className
-  if (text !== undefined) node.textContent = text
-  return node
-}
-
-function svgElement<K extends keyof SVGElementTagNameMap>(tag: K): SVGElementTagNameMap[K] {
-  return document.createElementNS(SVG_NS, tag)
+  // Dashed bracket on the right edge for duplicate / related links.
+  const x = Math.max(24, width - 12)
+  return svgPath(
+    `M ${round(x)} ${round(start)} C ${round(width - 1)} ${round(start)}, ${round(width - 1)} ${round(end)}, ${round(x)} ${round(end)}`,
+    'ghb-edge-soft'
+  )
 }

@@ -1,4 +1,11 @@
-import type { BoardModel, FocusNeighborhood, PrNode, PrStatus } from '../worker/model.ts'
+import type { BoardModel, FocusNeighborhood, PrNode } from '../worker/model.ts'
+import type { BoardSurface } from './board.ts'
+import { element, svgElement } from './dom.ts'
+import {
+  ISSUE_WORK_STATE_LABELS,
+  PR_STATUS_LABELS,
+  REVIEW_STATE_LABELS
+} from './labels.ts'
 
 export type PrFocusState = {
   /** The PR in the middle, or null when there is nothing to focus. */
@@ -8,7 +15,7 @@ export type PrFocusState = {
 }
 
 export type PrFocusRenderOptions = {
-  surface?: 'panel' | 'editor'
+  surface?: BoardSurface
   signal?: AbortSignal
   /** Called after a node, crumb or the reset action changed the state. */
   onFocusChange?: () => void
@@ -20,22 +27,6 @@ export type PrFocusRenderOptions = {
 
 const MAX_HISTORY = 20
 const NARROW_WIDTH = 480
-const SVG_NS = 'http://www.w3.org/2000/svg'
-
-const STATUS_LABELS: Record<PrStatus, string> = {
-  draft: '草稿',
-  open: '开放',
-  review: '待评审',
-  merged: '已合并',
-  closed: '已关闭'
-}
-
-const REVIEW_LABELS: Record<PrNode['reviewState'], string> = {
-  none: '未评审',
-  pending: '等待评审',
-  approved: '已通过',
-  changes_requested: '需修改'
-}
 
 /** First focus: the current branch's PR, then the newest open PR, else nothing. */
 export function resolvePrFocus(model: BoardModel): number | null {
@@ -284,7 +275,7 @@ function centerCard(node: PrNode): HTMLElement {
   card.title = `${node.url}（点击在 GitHub 打开）`
   card.setAttribute(
     'aria-label',
-    `焦点 PR #${node.number} ${node.title}，${STATUS_LABELS[node.status]}`
+    `焦点 PR #${node.number} ${node.title}，${PR_STATUS_LABELS[node.status]}`
   )
 
   const tag = element('div', 'ghb-focus-center-tag')
@@ -357,7 +348,7 @@ function tailGroup(
       element(
         'span',
         'ghb-focus-tail-kind',
-        issue ? issueLabels(issue.workState) : 'issue'
+        issue ? ISSUE_WORK_STATE_LABELS[issue.workState] : 'issue'
       )
     )
     chip.addEventListener('click', () => {
@@ -372,19 +363,6 @@ function tailGroup(
   if (list.childElementCount === 0) list.append(element('div', 'ghb-focus-col-empty', '没有关联 issue'))
   section.append(list)
   return section
-}
-
-function issueLabels(workState: 'todo' | 'in_progress' | 'in_review' | 'closed'): string {
-  switch (workState) {
-    case 'in_progress':
-      return '进行中'
-    case 'in_review':
-      return '待评审'
-    case 'closed':
-      return '已关闭'
-    default:
-      return '待办'
-  }
 }
 
 function minimap(model: BoardModel, state: PrFocusState, repaint: () => void): HTMLElement {
@@ -485,13 +463,13 @@ function minimap(model: BoardModel, state: PrFocusState, repaint: () => void): H
 }
 
 function stateBadge(node: PrNode): HTMLElement {
-  const badge = element('span', 'ghb-focus-state', STATUS_LABELS[node.status])
+  const badge = element('span', 'ghb-focus-state', PR_STATUS_LABELS[node.status])
   badge.dataset.value = node.status
   return badge
 }
 
 function reviewBadge(node: PrNode): HTMLElement {
-  const badge = element('span', 'ghb-focus-state', REVIEW_LABELS[node.reviewState])
+  const badge = element('span', 'ghb-focus-state', REVIEW_STATE_LABELS[node.reviewState])
   badge.dataset.value = node.reviewState
   return badge
 }
@@ -537,17 +515,3 @@ function observeWidth(view: HTMLElement, signal?: AbortSignal): void {
   apply()
 }
 
-function element<K extends keyof HTMLElementTagNameMap>(
-  tag: K,
-  className: string,
-  text?: string
-): HTMLElementTagNameMap[K] {
-  const node = document.createElement(tag)
-  node.className = className
-  if (text !== undefined) node.textContent = text
-  return node
-}
-
-function svgElement<K extends keyof SVGElementTagNameMap>(tag: K): SVGElementTagNameMap[K] {
-  return document.createElementNS(SVG_NS, tag)
-}

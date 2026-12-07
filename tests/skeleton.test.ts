@@ -283,7 +283,10 @@ test('the manifest declares both entries, the command, settings and five capabil
   assert.equal(manifest.contributes.panels[0].ui, 'html')
   assert.deepEqual(manifest.contributes.customEditors.map((editor) => editor.extensions), [['.ghboard']])
   assert.equal(manifest.contributes.customEditors[0].entry, 'src/editor.ts')
-  assert.deepEqual(manifest.contributes.commands.map((command) => command.id), ['githubBoard.open'])
+  assert.deepEqual(manifest.contributes.commands.map((command) => command.id), [
+    'githubBoard.open',
+    'githubBoard.refresh'
+  ])
   assert.deepEqual(manifest.contributes.settings.map((setting) => setting.key).sort(), [
     'allowGhToken',
     'githubToken',
