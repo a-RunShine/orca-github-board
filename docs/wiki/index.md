@@ -18,8 +18,9 @@
 ## 流程
 
 - [仓库设置](process/repo-setup.md) — issue tracker、标签、领域文档
-- [v1 spec 与 tickets](process/spec-v1.md) — spec #1、11 张子 issue 与阻塞边
+- [v0.1.0 spec 与 tickets](process/spec-v1.md) — spec #1、11 张子 issue 与阻塞边
+- [v0.1.0 实现与验收](process/implementation.md) — 提交范围、两个入口、真实仓库冒烟、用户故事逐段结论
 
 ## 未决
 
-暂无。设计树已清空，下一步是写 spec 和 tickets。
+暂无。v0.1.0 已实现并完成自用验收；深色截图、实机点击和限流等未覆盖项记录在[实现与验收](process/implementation.md)。

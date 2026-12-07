@@ -1,0 +1,37 @@
+{
+  "manifestVersion": 2,
+  "id": "github-board",
+  "name": "GitHub 关系看板",
+  "version": "0.1.0",
+  "description": "把 GitHub issue 与 PR 的显式关系画出来。",
+  "engines": { "orca": ">=1.4.292" },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "src/worker/main.ts",
+  "contributes": {
+    "panels": [
+      { "id": "board", "title": "GitHub 关系看板", "icon": "layers", "entry": "src/panel.ts", "ui": "html", "whenHidden": "keep" }
+    ],
+    "customEditors": [
+      { "id": "board", "title": "GitHub 关系看板", "extensions": [".ghboard"], "entry": "src/editor.ts", "frame": "isolated" }
+    ],
+    "commands": [
+      { "id": "githubBoard.open", "title": "打开 GitHub 关系看板", "when": "workspace" },
+      { "id": "githubBoard.refresh", "title": "刷新关系看板", "when": "workspace" }
+    ],
+    "settings": [
+      { "key": "repoOverride", "title": "仓库覆盖", "description": "owner/name；留空则使用当前工作区的仓库。", "type": "string", "default": "" },
+      { "key": "githubToken", "title": "GitHub Token", "description": "优先使用的专用 token；留空则用 secrets 或 gh。", "type": "string", "multiline": true, "default": "" },
+      { "key": "showClosed", "title": "默认显示已关闭", "type": "boolean", "default": false },
+      { "key": "refreshIntervalMinutes", "title": "刷新间隔（分钟）", "type": "integer", "default": 5, "minimum": 1, "maximum": 60 },
+      { "key": "allowGhToken", "title": "允许读取本机 gh token", "description": "首次读取前会在界面里征得同意。", "type": "boolean", "default": false }
+    ]
+  },
+  "capabilities": [
+    { "kind": "workspace:read" },
+    { "kind": "workspace:write" },
+    { "kind": "storage:own" },
+    { "kind": "secrets:own" },
+    { "kind": "settings:own" }
+  ]
+}

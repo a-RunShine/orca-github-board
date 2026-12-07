@@ -1,0 +1,113 @@
+export type RepoRef = { owner: string; name: string; url: string }
+export type Person = { login: string; name: string | null }
+export type Label = { name: string; color: string }
+
+export type IssueWorkState = 'todo' | 'in_progress' | 'in_review' | 'closed'
+export type PrStatus = 'draft' | 'open' | 'review' | 'merged' | 'closed'
+
+export type IssueNode = {
+  kind: 'issue'
+  number: number
+  title: string
+  url: string
+  state: 'open' | 'closed'
+  workState: IssueWorkState
+  assignees: Person[]
+  labels: Label[]
+  parent: number | null
+  subIssues: number[]
+  /** Present when the issue has sub-issues; counts all of them, including hidden closed ones. */
+  subIssueProgress?: { done: number; total: number }
+  blockedBy: number[]
+  blocking: number[]
+  duplicateOf: number | null
+  relatesTo: number[]
+  closedByPrs: number[]
+  crossRepoRefs: string[]
+  updatedAt: string
+}
+
+export type PrNode = {
+  kind: 'pr'
+  number: number
+  title: string
+  url: string
+  state: 'open' | 'closed' | 'merged'
+  status: PrStatus
+  reviewState: 'none' | 'pending' | 'approved' | 'changes_requested'
+  author: Person | null
+  baseRef: string
+  headRef: string
+  stack: number[] | null
+  closesIssues: number[]
+  sameIssuePrs: number[]
+  crossRepoRefs: string[]
+  updatedAt: string
+}
+
+export type RelationEdge = {
+  from: number
+  to: number
+  kind: 'parent' | 'blocks' | 'duplicate' | 'relates' | 'stack' | 'same_issue'
+  strength: 'hard' | 'soft'
+  crossRepo?: boolean
+}
+
+export type IssueGroup = { key: string; title: string; kind: 'epic' | 'orphan'; issueNumbers: number[] }
+export type PrGroup = { key: string; title: string; kind: 'stack' | 'issue' | 'standalone'; prNumbers: number[] }
+
+export type FocusNeighborhood = { focus: number; upstream: number[]; downstream: number[]; tail: number[] }
+
+export type BoardModel = {
+  repo: RepoRef
+  fetchedAt: string
+  stale: boolean
+  /** The focused workspace's branch, when the host reports one. */
+  currentBranch?: string
+  issues: IssueNode[]
+  prs: PrNode[]
+  issueGroups: IssueGroup[]
+  prGroups: PrGroup[]
+  edges: RelationEdge[]
+  issueFocus: Record<string, FocusNeighborhood>
+  prFocus: Record<string, FocusNeighborhood>
+  counts: { openIssues: number; openPrs: number; hiddenIssues: number; hiddenPrs: number }
+  empty: boolean
+  demo: boolean
+  /** Set when this model is the last good data after a failed refresh. */
+  lastError?: { code: BoardErrorCode; message: string }
+}
+
+export type BoardErrorCode =
+  | 'no_workspace'
+  | 'no_remote'
+  | 'not_github_remote'
+  | 'no_token'
+  | 'token_forbidden'
+  | 'rate_limited'
+  | 'network'
+  | 'repo_not_found'
+  | 'empty_repo'
+  | 'unknown'
+
+export type BoardError = { code: BoardErrorCode; message: string; retryAfterMs?: number }
+export type BoardResult = { ok: true; model: BoardModel } | { ok: false; error: BoardError }
+
+/** The empty model every surface renders until real GitHub data lands. */
+export function placeholderModel(repo: RepoRef, demo = false): BoardModel {
+  return {
+    repo,
+    fetchedAt: new Date().toISOString(),
+    stale: false,
+    issues: [],
+    prs: [],
+    issueGroups: [],
+    prGroups: [],
+    edges: [],
+    issueFocus: {},
+    prFocus: {},
+    counts: { openIssues: 0, openPrs: 0, hiddenIssues: 0, hiddenPrs: 0 },
+    empty: true,
+    demo
+  }
+}

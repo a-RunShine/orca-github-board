@@ -1,0 +1,272 @@
+import type { BoardModel } from '../worker/model.ts'
+import {
+  VIEW_ACTIVE_KEY,
+  VIEW_FOCUS_KEYS,
+  VIEW_LAYOUT_KEYS
+} from '../storage-keys.ts'
+import {
+  createIssueFocusState,
+  focusBack,
+  focusIssue,
+  type IssueFocusState
+} from './issue-focus.ts'
+import { focusPr, initialPrFocus, type PrFocusState } from './pr-focus.ts'
+
+/** The two views the header switches between. */
+export type BoardView = 'issue' | 'pr'
+
+/** The two layouts each view can render. */
+export type BoardLayout = 'tree' | 'focus'
+
+/** A layout remembered for one view. */
+export type StoredLayouts = Partial<Record<BoardView, BoardLayout>>
+
+/**
+ * Everything the board needs to decide what to paint: the active view, the layout
+ * remembered for each view, and the focus / breadcrumb history of both views.
+ */
+export type BoardViewState = {
+  view: BoardView
+  layouts: Record<BoardView, BoardLayout>
+  issueFocus: IssueFocusState
+  prFocus: PrFocusState
+}
+
+export type ItemRef = { kind: BoardView; number: number }
+
+/** Where a cross-view jump landed; `found: false` means the item was filtered out. */
+export type JumpOutcome = {
+  state: BoardViewState
+  found: boolean
+  url: string
+}
+
+/** The storage keys each view's layout is remembered under. */
+export const VIEW_STORAGE_KEYS: Record<BoardView, string> = VIEW_LAYOUT_KEYS
+
+/** First open defaults: Issue opens as the dependency tree, PR as the focus layout. */
+export const DEFAULT_LAYOUTS: Record<BoardView, BoardLayout> = {
+  issue: 'tree',
+  pr: 'focus'
+}
+
+/** The storage seam the board passes in, so the state module stays testable. */
+export type LayoutStorage = {
+  get(key: string): Promise<unknown>
+  set(key: string, value: string): Promise<void>
+}
+
+/** The wider seam for the active view and pinned focus, which store numbers too. */
+export type ViewStateStorage = {
+  get(key: string): Promise<unknown>
+  set(key: string, value: string | number): Promise<void>
+}
+
+/** Everything the board restores before its first render. */
+export type StoredViewState = {
+  view: BoardView | null
+  layouts: StoredLayouts
+  focus: Record<BoardView, number | null>
+}
+
+/** Restores the active view, both remembered layouts, and the pinned focus numbers. */
+export async function loadStoredViewState(
+  storage: ViewStateStorage
+): Promise<StoredViewState> {
+  const [view, layouts, issueFocus, prFocus] = await Promise.all([
+    readView(storage),
+    loadStoredLayouts(storage),
+    readFocus(storage, 'issue'),
+    readFocus(storage, 'pr')
+  ])
+  return { view, layouts, focus: { issue: issueFocus, pr: prFocus } }
+}
+
+/** Remembers which view was showing, so a reopened board lands where it was. */
+export async function saveActiveView(
+  storage: ViewStateStorage,
+  view: BoardView
+): Promise<void> {
+  await storage.set(VIEW_ACTIVE_KEY, view)
+}
+
+async function readView(storage: ViewStateStorage): Promise<BoardView | null> {
+  try {
+    const value = await storage.get(VIEW_ACTIVE_KEY)
+    return value === 'issue' || value === 'pr' ? value : null
+  } catch {
+    return null
+  }
+}
+
+async function readFocus(
+  storage: ViewStateStorage,
+  view: BoardView
+): Promise<number | null> {
+  try {
+    const value = await storage.get(VIEW_FOCUS_KEYS[view])
+    return typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : null
+  } catch {
+    return null
+  }
+}
+
+/** Restores remembered layouts; missing or invalid values fall back to the defaults. */
+export async function loadStoredLayouts(storage: LayoutStorage): Promise<StoredLayouts> {
+  const [issue, pr] = await Promise.all([
+    readLayout(storage, 'issue'),
+    readLayout(storage, 'pr')
+  ])
+  const stored: StoredLayouts = {}
+  if (issue) stored.issue = issue
+  if (pr) stored.pr = pr
+  return stored
+}
+
+/** Remembers one view's layout under its own key, leaving the other view alone. */
+export async function saveLayout(
+  storage: LayoutStorage,
+  view: BoardView,
+  layout: BoardLayout
+): Promise<void> {
+  await storage.set(VIEW_STORAGE_KEYS[view], layout)
+}
+
+async function readLayout(
+  storage: LayoutStorage,
+  view: BoardView
+): Promise<BoardLayout | null> {
+  try {
+    const value = await storage.get(VIEW_STORAGE_KEYS[view])
+    return isLayout(value) ? value : null
+  } catch {
+    return null
+  }
+}
+
+function isLayout(value: unknown): value is BoardLayout {
+  return value === 'tree' || value === 'focus'
+}
+
+/** A state before any model is available; the renderers fill the focus in. */
+export function emptyViewState(stored: StoredLayouts = {}): BoardViewState {
+  return {
+    view: 'issue',
+    layouts: {
+      issue: stored.issue ?? DEFAULT_LAYOUTS.issue,
+      pr: stored.pr ?? DEFAULT_LAYOUTS.pr
+    },
+    issueFocus: { focus: null, history: [] },
+    prFocus: { focus: null, history: [] }
+  }
+}
+
+export function initialState(model: BoardModel, stored: StoredLayouts = {}): BoardViewState {
+  return {
+    ...emptyViewState(stored),
+    issueFocus: createIssueFocusState(model),
+    prFocus: initialPrFocus(model)
+  }
+}
+
+export function currentLayout(state: BoardViewState): BoardLayout {
+  return state.layouts[state.view]
+}
+
+/** Switches the visible view; each view keeps the layout it already remembers. */
+export function switchView(state: BoardViewState, view: BoardView): BoardViewState {
+  if (state.view === view) return state
+  return { ...state, view }
+}
+
+/** Changes the layout of the current view only. */
+export function switchLayout(state: BoardViewState, layout: BoardLayout): BoardViewState {
+  if (state.layouts[state.view] === layout) return state
+  return { ...state, layouts: { ...state.layouts, [state.view]: layout } }
+}
+
+/**
+ * Moves the focus inside the view that owns the item, appending to that view's
+ * breadcrumb trail. Ignores an item the current model does not include.
+ */
+export function focusItem(
+  state: BoardViewState,
+  model: BoardModel,
+  item: ItemRef
+): BoardViewState {
+  if (item.kind === 'issue') {
+    if (!model.issues.some((issue) => issue.number === item.number)) return state
+    const issueFocus = focusIssue(state.issueFocus, model, item.number)
+    if (issueFocus === state.issueFocus && state.view === 'issue') return state
+    return { ...state, view: 'issue', issueFocus }
+  }
+
+  if (!model.prs.some((node) => node.number === item.number)) return state
+  if (state.prFocus.focus === item.number && state.view === 'pr') return state
+  const prFocus: PrFocusState = {
+    focus: state.prFocus.focus,
+    history: [...state.prFocus.history]
+  }
+  focusPr(prFocus, item.number)
+  return { ...state, view: 'pr', prFocus }
+}
+
+/** Steps back one entry in the current view's breadcrumb trail. */
+export function goBack(state: BoardViewState): BoardViewState {
+  if (state.view === 'issue') {
+    const issueFocus = focusBack(state.issueFocus)
+    if (issueFocus === state.issueFocus) return state
+    return { ...state, issueFocus }
+  }
+
+  if (state.prFocus.history.length <= 1) return state
+  const history = state.prFocus.history.slice(0, -1)
+  return {
+    ...state,
+    prFocus: { focus: history[history.length - 1] ?? null, history }
+  }
+}
+
+/** Jumps to an issue from anywhere, resetting its breadcrumb to the target. */
+export function jumpToIssue(
+  state: BoardViewState,
+  model: BoardModel,
+  number: number
+): JumpOutcome {
+  const target = model.issues.find((issue) => issue.number === number)
+  if (!target) {
+    return { state, found: false, url: `${model.repo.url}/issues/${number}` }
+  }
+  return {
+    found: true,
+    url: target.url,
+    state: {
+      ...state,
+      view: 'issue',
+      layouts: { ...state.layouts, issue: 'focus' },
+      issueFocus: { focus: number, history: [number] }
+    }
+  }
+}
+
+/** Jumps to a PR from anywhere, resetting its breadcrumb to the target. */
+export function jumpToPr(
+  state: BoardViewState,
+  model: BoardModel,
+  number: number
+): JumpOutcome {
+  const target = model.prs.find((node) => node.number === number)
+  if (!target) {
+    return { state, found: false, url: `${model.repo.url}/pull/${number}` }
+  }
+  return {
+    found: true,
+    url: target.url,
+    state: {
+      ...state,
+      view: 'pr',
+      layouts: { ...state.layouts, pr: 'focus' },
+      prFocus: { focus: number, history: [number] }
+    }
+  }
+}

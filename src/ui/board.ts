@@ -1,0 +1,595 @@
+import '../protocol.ts'
+import type { BoardError, BoardModel, BoardResult } from '../worker/model.ts'
+import { element as el } from './dom.ts'
+import { renderErrorState } from './errors.ts'
+import { formatWait } from './labels.ts'
+import {
+  normalizeIssueFocus,
+  renderIssueFocus
+} from './issue-focus.ts'
+import { renderIssueView } from './issues.ts'
+import { renderPrView, type PrViewState } from './prs.ts'
+import { followTheme, installFrameStyles } from './styles.ts'
+import {
+  currentLayout,
+  emptyViewState,
+  focusItem,
+  goBack,
+  jumpToIssue,
+  jumpToPr,
+  loadStoredViewState,
+  saveActiveView,
+  saveLayout,
+  switchLayout,
+  switchView,
+  type BoardLayout,
+  type BoardView,
+  type BoardViewState
+} from './view-state.ts'
+
+export type BoardSurface = 'panel' | 'editor'
+
+/** Used when the setting is unreadable; the setting itself is clamped to at least one minute. */
+const DEFAULT_REFRESH_MS = 5 * 60 * 1000
+const MIN_REFRESH_MS = 60 * 1000
+
+type Elements = {
+  root: HTMLElement
+  repo: HTMLElement
+  demo: HTMLElement
+  refresh: HTMLButtonElement
+  showClosed: HTMLInputElement
+  body: HTMLElement
+  viewButtons: Record<BoardView, HTMLButtonElement>
+  layoutButtons: Record<BoardLayout, HTMLButtonElement>
+}
+
+/** The "not in the current model" hint after a cross-view jump. */
+type JumpNotice = { kind: BoardView; number: number; url: string }
+
+function segmented<T extends string>(
+  label: string,
+  items: { value: T; text: string }[]
+): { root: HTMLElement; buttons: Record<T, HTMLButtonElement> } {
+  const root = el('div', 'ghb-seg')
+  root.setAttribute('role', 'group')
+  root.setAttribute('aria-label', label)
+
+  const buttons = {} as Record<T, HTMLButtonElement>
+  for (const item of items) {
+    const button = el('button', 'ghb-seg-btn', item.text)
+    button.type = 'button'
+    button.dataset.value = item.value
+    buttons[item.value] = button
+    root.append(button)
+  }
+  return { root, buttons }
+}
+
+function buildShell(root: HTMLElement, surface: BoardSurface): Elements {
+  root.replaceChildren()
+  root.classList.add('ghb-root')
+  root.dataset.surface = surface
+  root.style.color = 'var(--orca-foreground, #1f2328)'
+
+  const header = el('header', 'ghb-header')
+  const heading = el('div', 'ghb-heading')
+  heading.append(
+    el('h1', 'ghb-title', 'GitHub 关系看板'),
+    el('p', 'ghb-subtitle', 'issue 与 PR 的显式关系')
+  )
+
+  const view = segmented<BoardView>('视图', [
+    { value: 'issue', text: 'Issue' },
+    { value: 'pr', text: 'PR' }
+  ])
+  const layout = segmented<BoardLayout>('布局', [
+    { value: 'tree', text: '依赖树' },
+    { value: 'focus', text: '聚焦' }
+  ])
+  const switches = el('div', 'ghb-switches')
+  switches.append(view.root, layout.root)
+
+  const demo = el('span', 'ghb-badge', '示例数据')
+  demo.hidden = true
+  const repo = el('span', 'ghb-repo', '读取中…')
+  repo.title = '当前工作区仓库'
+
+  const toggleLabel = el('label', 'ghb-toggle')
+  const showClosed = el('input', 'ghb-toggle-input')
+  showClosed.type = 'checkbox'
+  toggleLabel.append(showClosed, el('span', '', '显示已关闭'))
+
+  const refresh = el('button', 'ghb-refresh', '刷新')
+  refresh.type = 'button'
+  refresh.setAttribute('aria-label', '刷新')
+
+  header.append(heading, switches, demo, repo, toggleLabel, refresh)
+
+  const body = el('main', 'ghb-body')
+  body.setAttribute('aria-live', 'polite')
+
+  root.append(header, body)
+  return {
+    root,
+    repo,
+    demo,
+    refresh,
+    showClosed,
+    body,
+    viewButtons: view.buttons,
+    layoutButtons: layout.buttons
+  }
+}
+
+function renderControls(elements: Elements, state: BoardViewState): void {
+  for (const view of ['issue', 'pr'] as const) {
+    elements.viewButtons[view].setAttribute(
+      'aria-pressed',
+      state.view === view ? 'true' : 'false'
+    )
+  }
+  const layout = currentLayout(state)
+  for (const name of ['tree', 'focus'] as const) {
+    elements.layoutButtons[name].setAttribute(
+      'aria-pressed',
+      layout === name ? 'true' : 'false'
+    )
+  }
+}
+
+function showLoading(elements: Elements): void {
+  elements.body.replaceChildren(el('p', 'ghb-status', '正在读取工作区…'))
+}
+
+function formatTime(iso: string): string {
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return '未知时间'
+  const sameDay = date.toDateString() === new Date().toDateString()
+  return date.toLocaleString(
+    'zh-CN',
+    sameDay
+      ? { hour: '2-digit', minute: '2-digit' }
+      : { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }
+  )
+}
+
+function errorSummary(error: BoardError): string {
+  if (error.code === 'rate_limited' && error.retryAfterMs !== undefined) {
+    return `${error.message}约 ${formatWait(error.retryAfterMs)}后重试。`
+  }
+  return error.message
+}
+
+function markStale(model: BoardModel, error: BoardError): BoardModel {
+  return {
+    ...model,
+    stale: true,
+    lastError: { code: error.code, message: errorSummary(error) }
+  }
+}
+
+/** The last good model, kept on screen after a failed refresh. */
+function staleBanner(model: BoardModel, onRetry: () => void): HTMLElement {
+  const box = el('div', 'ghb-stale')
+  box.setAttribute('role', 'status')
+
+  const head = el('div', 'ghb-stale-head')
+  const detail = model.lastError
+    ? `刷新失败：${model.lastError.message}`
+    : '显示的是上一次成功刷新的数据。'
+  head.append(el('span', 'ghb-stale-badge', '已过期'), el('span', 'ghb-stale-text', detail))
+
+  const retry = el('button', 'ghb-retry', '重试')
+  retry.type = 'button'
+  retry.addEventListener('click', onRetry)
+  head.append(retry)
+
+  box.append(head, el('p', 'ghb-stale-time', `最后刷新于 ${formatTime(model.fetchedAt)}`))
+  return box
+}
+
+function showError(elements: Elements, error: BoardError, reload: () => void): void {
+  if (error.code !== 'empty_repo') {
+    elements.repo.textContent = '未绑定仓库'
+    elements.repo.title = error.message
+  }
+  elements.demo.hidden = true
+  renderErrorState(elements.body, error, { reload })
+}
+
+/**
+ * Mounts the one board both entries render. Subscriptions are collected so closing the
+ * panel or editor tab (a `pagehide` in the frame) releases the timer and listeners.
+ */
+export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }): void {
+  installFrameStyles()
+  followTheme()
+  const elements = buildShell(root, options.surface)
+  showLoading(elements)
+
+  let state = emptyViewState()
+  renderControls(elements, state)
+
+  let current: BoardModel | null = null
+  let showClosed = false
+  let jumpNotice: JumpNotice | null = null
+  let busy = false
+  let timer: ReturnType<typeof setInterval> | null = null
+  let refreshMs = DEFAULT_REFRESH_MS
+  let paintAbort: AbortController | null = null
+  // Focus pinned by `board.setUiState` (screenshots) or the last session; applied once.
+  let pinnedFocus: Record<BoardView, number | null> = { issue: null, pr: null }
+  const subscriptions: { dispose(): void }[] = []
+  let cleaned = false
+
+  const retry = (): void => {
+    void load({ refresh: true })
+  }
+
+  elements.refresh.addEventListener('click', retry)
+  elements.showClosed.addEventListener('change', () => {
+    showClosed = elements.showClosed.checked
+    void load()
+  })
+  elements.viewButtons.issue.addEventListener('click', () => chooseView('issue'))
+  elements.viewButtons.pr.addEventListener('click', () => chooseView('pr'))
+  elements.layoutButtons.tree.addEventListener('click', () => chooseLayout('tree'))
+  elements.layoutButtons.focus.addEventListener('click', () => chooseLayout('focus'))
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') startTimer()
+    else stopTimer()
+  })
+
+  // Worker-driven refresh (the `githubBoard.refresh` command) and live setting changes.
+  subscriptions.push(
+    orca.plugin.on('board.refresh', () => {
+      void load({ refresh: true })
+    })
+  )
+  subscriptions.push(
+    orca.storage.onDidChange((change) => {
+      // Demo mode can be flipped from elsewhere (the screenshot flow writes the same key).
+      if (change.key === 'demo' || change.key === 'demo.variant') void load({ refresh: true })
+    })
+  )
+  subscriptions.push(
+    orca.settings.onDidChange((change) => {
+      if (change.key === 'refreshIntervalMinutes') {
+        void applyRefreshInterval()
+        return
+      }
+      if (change.key === 'showClosed') {
+        void syncShowClosed().then(() => load())
+        return
+      }
+      if (
+        change.key === 'githubToken' ||
+        change.key === 'allowGhToken' ||
+        change.key === 'repoOverride'
+      ) {
+        void load({ refresh: true })
+      }
+    })
+  )
+  window.addEventListener('pagehide', cleanup, { once: true })
+
+  void start()
+
+  function cleanup(): void {
+    if (cleaned) return
+    cleaned = true
+    stopTimer()
+    paintAbort?.abort()
+    for (const subscription of subscriptions.splice(0)) subscription.dispose()
+  }
+
+  async function start(): Promise<void> {
+    await syncShowClosed()
+    refreshMs = await readRefreshIntervalMs()
+
+    // Restore the active view, the layout remembered per view and any pinned focus.
+    const chosenView = state.view
+    try {
+      const stored = await loadStoredViewState(orca.storage)
+      state = emptyViewState(stored.layouts)
+      state = switchView(state, stored.view ?? chosenView)
+      pinnedFocus = stored.focus
+    } catch {
+      state = emptyViewState()
+    }
+    renderControls(elements, state)
+
+    startTimer()
+    await load({ refresh: true })
+  }
+
+  async function syncShowClosed(): Promise<void> {
+    try {
+      showClosed = (await orca.settings.get('showClosed')) === true
+    } catch {
+      showClosed = false
+    }
+    elements.showClosed.checked = showClosed
+  }
+
+  /** `refreshIntervalMinutes`, clamped to at least one minute; five when unreadable. */
+  async function readRefreshIntervalMs(): Promise<number> {
+    try {
+      const minutes = await orca.settings.get('refreshIntervalMinutes')
+      if (typeof minutes === 'number' && Number.isFinite(minutes)) {
+        return Math.max(MIN_REFRESH_MS, minutes * 60 * 1000)
+      }
+    } catch {
+      // Fall back to the default interval.
+    }
+    return DEFAULT_REFRESH_MS
+  }
+
+  async function applyRefreshInterval(): Promise<void> {
+    refreshMs = await readRefreshIntervalMs()
+    if (timer !== null) startTimer()
+  }
+
+  function startTimer(): void {
+    stopTimer()
+    timer = setInterval(() => {
+      if (document.visibilityState === 'visible') void load({ refresh: true })
+    }, refreshMs)
+  }
+
+  function stopTimer(): void {
+    if (timer !== null) {
+      clearInterval(timer)
+      timer = null
+    }
+  }
+
+  function setBusy(value: boolean): void {
+    busy = value
+    elements.refresh.disabled = value
+    elements.refresh.setAttribute('aria-busy', value ? 'true' : 'false')
+    elements.refresh.textContent = value ? '刷新中…' : '刷新'
+  }
+
+  function chooseView(view: BoardView): void {
+    const changed = state.view !== view
+    state = switchView(state, view)
+    renderControls(elements, state)
+    if (changed) persistActiveView()
+    if (current) paintBody()
+  }
+
+  function chooseLayout(layout: BoardLayout): void {
+    const previous = state.layouts[state.view]
+    state = switchLayout(state, layout)
+    renderControls(elements, state)
+    if (state.layouts[state.view] !== previous) persistLayout()
+    if (current) paintBody()
+  }
+
+  function persistLayout(): void {
+    const view = state.view
+    const layout = state.layouts[view]
+    try {
+      void saveLayout(orca.storage, view, layout).catch(() => {})
+    } catch {
+      // Storage is best effort; the board still works without remembering the layout.
+    }
+  }
+
+  function persistActiveView(): void {
+    try {
+      void saveActiveView(orca.storage, state.view).catch(() => {})
+    } catch {
+      // Storage is best effort; the switch still works without remembering the view.
+    }
+  }
+
+  /** Applies the focus pinned before the first model, then forgets it. */
+  function applyPinnedFocus(model: BoardModel): void {
+    const issue = pinnedFocus.issue
+    if (issue !== null && model.issues.some((node) => node.number === issue)) {
+      state = { ...state, issueFocus: { focus: issue, history: [issue] } }
+    }
+    const pr = pinnedFocus.pr
+    if (pr !== null && model.prs.some((node) => node.number === pr)) {
+      state = { ...state, prFocus: { focus: pr, history: [pr] } }
+    }
+    pinnedFocus = { issue: null, pr: null }
+  }
+
+  /** Cross-view chip jump: same model, no request; a filtered-out target gets a hint. */
+  function jump(kind: BoardView, number: number): void {
+    if (!current) return
+    const outcome =
+      kind === 'issue'
+        ? jumpToIssue(state, current, number)
+        : jumpToPr(state, current, number)
+
+    if (!outcome.found) {
+      jumpNotice = { kind, number, url: outcome.url }
+      paintBody()
+      return
+    }
+
+    jumpNotice = null
+    const previousView = state.view
+    state = outcome.state
+    renderControls(elements, state)
+    if (state.view !== previousView) persistActiveView()
+    persistLayout()
+    paintBody()
+  }
+
+  function renderJumpNotice(): HTMLElement {
+    const notice = jumpNotice
+    if (!notice) return el('div', '')
+    const box = el('div', 'ghb-jump-notice')
+    box.setAttribute('role', 'status')
+    const text =
+      notice.kind === 'pr'
+        ? `PR #${notice.number} 不在当前视图，可能已关闭或已合并并被隐藏。`
+        : `Issue #${notice.number} 不在当前视图，可能已关闭并被隐藏。`
+
+    const open = el('button', 'ghb-notice-open', '在 GitHub 打开')
+    open.type = 'button'
+    open.addEventListener('click', () => {
+      void orca.shell?.openExternal(notice.url)
+    })
+
+    const dismiss = el('button', 'ghb-notice-dismiss', '知道了')
+    dismiss.type = 'button'
+    dismiss.addEventListener('click', () => {
+      jumpNotice = null
+      paintBody()
+    })
+
+    box.append(el('span', 'ghb-notice-text', text), open, dismiss)
+    return box
+  }
+
+  function paintBody(): void {
+    if (!current) return
+    const model = current
+
+    paintAbort?.abort()
+    paintAbort = new AbortController()
+    const signal = paintAbort.signal
+
+    state = { ...state, issueFocus: normalizeIssueFocus(model, state.issueFocus) }
+    renderControls(elements, state)
+
+    const children: HTMLElement[] = []
+    if (model.stale) children.push(staleBanner(model, retry))
+    if (jumpNotice) children.push(renderJumpNotice())
+    children.push(
+      el(
+        'p',
+        'ghb-counts',
+        `开放 issue ${model.counts.openIssues} · 开放 PR ${model.counts.openPrs} · 刷新于 ${formatTime(model.fetchedAt)}`
+      )
+    )
+    children.push(
+      state.view === 'issue'
+        ? renderIssueSection(model, options.surface, signal)
+        : renderPrSection(model, signal)
+    )
+
+    elements.body.replaceChildren(...children)
+  }
+
+  function renderIssueSection(
+    model: BoardModel,
+    surface: BoardSurface,
+    signal: AbortSignal
+  ): HTMLElement {
+    if (state.layouts.issue === 'focus') {
+      return renderIssueFocus(model, state.issueFocus, {
+        surface,
+        showClosed,
+        signal,
+        onExit: () => chooseLayout('tree'),
+        onBack: () => {
+          state = goBack(state)
+          paintBody()
+        },
+        onPrChip: (number) => jump('pr', number)
+      })
+    }
+
+    return renderIssueView(model, {
+      surface,
+      showClosed,
+      signal,
+      onFocus: (number) => {
+        state = focusItem(state, model, { kind: 'issue', number })
+        state = switchLayout(state, 'focus')
+        persistLayout()
+        renderControls(elements, state)
+        paintBody()
+      },
+      onPrChip: (number) => jump('pr', number)
+    })
+  }
+
+  function renderPrSection(model: BoardModel, signal: AbortSignal): HTMLElement {
+    const host = el('div', 'ghb-pr-host')
+    const prState: PrViewState = {
+      layout: state.layouts.pr,
+      focus: state.prFocus
+    }
+
+    const onChange = (): void => {
+      // The renderer owns the layout flip between tree and focus; mirror it back.
+      if (state.view === 'pr' && prState.layout !== state.layouts.pr) {
+        state = switchLayout(state, prState.layout)
+        persistLayout()
+      }
+      renderControls(elements, state)
+      paintBody()
+    }
+
+    host.append(
+      renderPrView(model, {
+        surface: options.surface,
+        state: prState,
+        signal,
+        onChange,
+        onIssueChip: (number) => jump('issue', number)
+      })
+    )
+    return host
+  }
+
+  async function load(request: { refresh?: boolean } = {}): Promise<void> {
+    if (busy) return
+    setBusy(true)
+
+    let result: BoardResult
+    try {
+      result = await orca.plugin.request('board.get', {
+        includeClosed: showClosed,
+        refresh: request.refresh === true
+      })
+    } catch (error) {
+      const failure: BoardError = {
+        code: 'unknown',
+        message: error instanceof Error ? error.message : String(error)
+      }
+      if (current) {
+        current = markStale(current, failure)
+        showModel(current)
+      } else {
+        paintAbort?.abort()
+        paintAbort = null
+        showError(elements, failure, retry)
+      }
+      return
+    } finally {
+      setBusy(false)
+    }
+
+    if (result.ok) {
+      current = result.model
+      applyPinnedFocus(result.model)
+      showModel(result.model)
+    } else if (current) {
+      // A failed refresh never drops what is already on screen; it only marks it stale.
+      current = markStale(current, result.error)
+      showModel(current)
+    } else {
+      paintAbort?.abort()
+      paintAbort = null
+      showError(elements, result.error, retry)
+    }
+  }
+
+  function showModel(model: BoardModel): void {
+    elements.repo.textContent = `${model.repo.owner}/${model.repo.name}`
+    elements.repo.title = model.repo.url
+    elements.demo.hidden = !model.demo
+    paintBody()
+  }
+}
