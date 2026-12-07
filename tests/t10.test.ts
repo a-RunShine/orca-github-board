@@ -78,6 +78,44 @@ test('the demo fixture covers grouping, relations, stacks and every PR status', 
   assert.deepEqual(issue(101)?.subIssueProgress, { done: 1, total: 3 })
 })
 
+test('the demo fixture shows deep execution-order waves, cross-epic blocking and a cycle', async () => {
+  const { worker } = await demoWorker()
+
+  const result = await worker.request('board.get', {})
+  assert.equal(result.ok, true)
+  if (!result.ok) return
+  const model = result.model
+
+  const groups = model.issueWaveGroups ?? []
+  const waves = groups.flatMap((group) => group.waves)
+  assert.ok(Math.max(...waves.map((wave) => wave.index)) >= 3)
+
+  const waveOf = (number: number) => {
+    const group = groups.find((candidate) =>
+      candidate.waves.some((wave) => wave.issueNumbers.includes(number))
+    )
+    const wave = group?.waves.find((candidate) => candidate.issueNumbers.includes(number))
+    return { group: group?.key, index: wave?.index }
+  }
+  // #106 (epic #105) waits on #102 (epic #101), so the order crosses epics.
+  assert.equal(waveOf(102).group, 'epic:101')
+  assert.equal(waveOf(106).group, 'epic:105')
+  assert.ok((waveOf(106).index ?? 0) > (waveOf(102).index ?? 0))
+  // The second epic alone carries three waves for the wide screenshot.
+  assert.deepEqual(
+    groups.find((group) => group.key === 'epic:105')?.waves.map((wave) => wave.index),
+    [1, 2, 3]
+  )
+
+  // The fixture keeps one blocked pair in a cycle for the cycle hint.
+  assert.ok(waves.some((wave) => wave.cycle === true))
+  // And one cross-repository blocker for the 外部阻塞 chip.
+  assert.deepEqual(
+    model.issues.find((issue) => issue.number === 103)?.crossRepoBlockedBy,
+    ['infra-org/gateway#21']
+  )
+})
+
 test('the empty demo variant yields the empty model, not a placeholder error', async () => {
   const { worker } = await demoWorker({ variant: 'empty' })
 
@@ -139,6 +177,16 @@ test('board.setUiState writes the issue relation-line toggle and pinned row', as
   const cleared = host.data().storage
   assert.equal(cleared['view.issuePinned'], null)
   assert.equal(cleared['view.issueLines'], false)
+})
+
+test('board.setUiState accepts the execution-order issue layout', async () => {
+  const host = hostWithoutWorkspace()
+  const worker = await mountWorker(main, { host })
+
+  const result = await worker.request('board.setUiState', { issueLayout: 'order' })
+
+  assert.deepEqual(result, { ok: true })
+  assert.equal(host.data().storage['view.issueLayout'], 'order')
 })
 
 test('board.setUiState and demo state share the same storage as the layout memory', async () => {

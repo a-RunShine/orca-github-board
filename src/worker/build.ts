@@ -10,13 +10,15 @@ import type {
   FocusNeighborhood,
   IssueGroup,
   IssueNode,
+  IssueWaveGroup,
   IssueWorkState,
   Person,
   PrGroup,
   PrNode,
   PrStatus,
   RelationEdge,
-  RepoRef
+  RepoRef,
+  Wave
 } from './model.ts'
 
 export type BuildInput = RawGitHubData & {
@@ -63,6 +65,24 @@ export function buildModel(input: BuildInput): BoardModel {
   const visibleNumbers = new Set(issues.map((issue) => issue.number))
   const prs = buildPrNodes(visiblePrs, repoFullName)
 
+  // Wave layering uses the same topmost-root grouping as the tree. Relation refs
+  // already carry the target's state, so a blocker that is known closed is
+  // dropped here even when the visible model no longer includes it.
+  const closedBlockers = collectClosedBlockers(input.issues, repoFullName)
+  const issueWaveGroups = buildIssueWaves(
+    issues.map((issue) => {
+      const root = resolveRoot(issue.number, index)
+      return {
+        number: issue.number,
+        state: issue.state,
+        blockedBy: issue.blockedBy.filter((number) => !closedBlockers.has(number)),
+        root,
+        epic: isParentIssue(root, index),
+        groupTitle: index.byNumber.get(root)?.title ?? `#${root}`
+      }
+    })
+  )
+
   return {
     repo: input.repo,
     fetchedAt: input.fetchedAt ?? new Date().toISOString(),
@@ -71,6 +91,7 @@ export function buildModel(input: BuildInput): BoardModel {
     issues,
     prs,
     issueGroups: buildIssueGroups(visibleIssues, index),
+    issueWaveGroups,
     prGroups: buildPrGroups(prs),
     edges: [...buildIssueEdges(input.issues, visibleNumbers, repoFullName), ...buildPrEdges(prs)],
     issueFocus: buildIssueFocus(issues),
@@ -674,6 +695,112 @@ function buildIssueGroups(visibleIssues: RawIssue[], index: IssueIndex): IssueGr
     })
   }
   return groups
+}
+
+/** One visible issue as the wave algorithm sees it: its group root and same-repo blockers. */
+export type WaveIssueInput = {
+  number: number
+  state: 'open' | 'closed'
+  /** Same-repository `blockedBy` numbers; cross-repository blockers never reach this list. */
+  blockedBy: number[]
+  /** Topmost same-repository parent, or the issue itself when it has no parent. */
+  root: number
+  /** Whether the group rooted at `root` is an epic (it has at least one visible child). */
+  epic: boolean
+  /** Title of the epic, or a placeholder for an orphan row. */
+  groupTitle: string
+}
+
+/**
+ * Kahn layering over the visible issue graph. Only open issues take part in the
+ * dependency edges: a closed issue neither waits nor blocks, and a same-repo
+ * blocker outside the visible set counts as closed. Cycles are emptied into one
+ * flagged wave so the walk always terminates. Wave indices are global; the
+ * groups only filter them, so an empty wave is simply absent from a group.
+ */
+export function buildIssueWaves(issues: WaveIssueInput[]): IssueWaveGroup[] {
+  const visible = new Map(issues.map((issue) => [issue.number, issue]))
+
+  // Unsatisfied blockers of each open issue. Closed or absent blockers are satisfied.
+  const blockersOf = new Map<number, number[]>()
+  for (const issue of issues) {
+    if (issue.state !== 'open') continue
+    const blockers: number[] = []
+    for (const number of issue.blockedBy) {
+      if (number === issue.number) continue
+      // Only a visible open issue can still hold this one back.
+      const target = visible.get(number)
+      if (target?.state === 'open') pushUnique(blockers, number)
+    }
+    blockersOf.set(issue.number, blockers)
+  }
+
+  const remaining = new Set(issues.map((issue) => issue.number))
+  const waves: Wave[] = []
+  let index = 1
+  while (remaining.size > 0) {
+    const ready = [...remaining]
+      .filter((number) => (blockersOf.get(number) ?? []).every((blocker) => !remaining.has(blocker)))
+      .sort(ascending)
+    if (ready.length === 0) {
+      waves.push({ index, issueNumbers: [...remaining].sort(ascending), cycle: true })
+      break
+    }
+    waves.push({ index, issueNumbers: ready })
+    for (const number of ready) remaining.delete(number)
+    index += 1
+  }
+
+  // Group by the same topmost root rule as `buildIssueGroups`, then filter each
+  // global wave down to the group's members and drop the now-empty waves.
+  const groups = new Map<
+    string,
+    { root: number; epic: boolean; title: string; members: Set<number> }
+  >()
+  for (const issue of issues) {
+    const key = issue.epic ? `epic:${issue.root}` : 'orphan'
+    let group = groups.get(key)
+    if (!group) {
+      group = {
+        root: issue.root,
+        epic: issue.epic,
+        title: issue.epic ? issue.groupTitle : '未归入 epic',
+        members: new Set()
+      }
+      groups.set(key, group)
+    }
+    group.members.add(issue.number)
+  }
+
+  const epicGroups = [...groups.values()]
+    .filter((group) => group.epic)
+    .sort((left, right) => left.root - right.root)
+  const orphan = groups.get('orphan')
+  const ordered = orphan ? [...epicGroups, orphan] : epicGroups
+
+  return ordered.map((group) => ({
+    key: group.epic ? `epic:${group.root}` : 'orphan',
+    title: group.title,
+    kind: group.epic ? 'epic' : 'orphan',
+    waves: waves
+      .map((wave) => ({
+        ...wave,
+        issueNumbers: wave.issueNumbers.filter((number) => group.members.has(number))
+      }))
+      .filter((wave) => wave.issueNumbers.length > 0)
+  }))
+}
+
+/** Same-repository issue numbers known closed, from issue nodes and relation refs. */
+function collectClosedBlockers(issues: RawIssue[], repoFullName: string): Set<number> {
+  const closed = new Set<number>()
+  for (const issue of issues) {
+    if (issue.state === 'CLOSED') closed.add(issue.number)
+    for (const ref of [...(issue.blockedBy?.nodes ?? []), ...(issue.blocking?.nodes ?? [])]) {
+      if (isSameRepo(ref, repoFullName) && ref.state === 'CLOSED') closed.add(ref.number)
+    }
+  }
+  return closed
 }
 
 /** A root with at least one same-repository child is an epic / parent issue. */

@@ -1202,6 +1202,119 @@ export const STYLES = `
     outline-offset: -1.5px;
   }
 
+  /* --- Issue execution order (waves) --- */
+  .ghb-wave-view {
+    margin-bottom: 18px;
+  }
+
+  .ghb-wave-groups {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .ghb-wave-list {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .ghb-wave {
+    padding: 7px 10px 9px;
+    border-bottom: 1px solid var(--ghb-line-soft);
+  }
+
+  .ghb-wave:last-child {
+    border-bottom: 0;
+  }
+
+  /* The wave heading doubles as the separator between parallel batches. */
+  .ghb-wave-head {
+    padding: 1px 2px 6px;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--ghb-accent);
+  }
+
+  .ghb-wave[data-cycle="true"] .ghb-wave-head {
+    color: var(--ghb-warn);
+  }
+
+  .ghb-wave-hint {
+    margin: 0 0 7px;
+    padding: 4px 8px;
+    border-left: 3px solid var(--ghb-warn);
+    border-radius: 0 5px 5px 0;
+    background: var(--ghb-warn-bg-soft);
+    color: var(--ghb-warn);
+    font-size: 10.5px;
+  }
+
+  .ghb-wave-rows {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .ghb-wave-row {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+    padding: 5px 8px;
+    border: 1px solid var(--ghb-line-soft);
+    border-radius: 6px;
+    background: var(--ghb-surface);
+    cursor: pointer;
+    transition: background 0.12s, opacity 0.12s;
+  }
+
+  .ghb-wave-row:hover {
+    background: rgba(127, 127, 127, 0.08);
+  }
+
+  .ghb-wave-row:focus-visible {
+    outline: 2px solid var(--ghb-accent-3);
+    outline-offset: -2px;
+  }
+
+  /* Closed issues stay visible with "显示已关闭" but read as finished. */
+  .ghb-wave-row[data-state="closed"] {
+    opacity: 0.62;
+  }
+
+  .ghb-wave-main {
+    flex: 1 1 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+  }
+
+  .ghb-wave-row .ghb-issue-number {
+    min-width: 36px;
+  }
+
+  .ghb-wave-row.ghb-flash {
+    animation: ghb-issue-flash 1.1s ease;
+  }
+
+  /* 380px: the row stays a single column; labels, people and the shortcut give way. */
+  .ghb-issue-view[data-narrow="true"] .ghb-wave {
+    padding: 6px 7px 8px;
+  }
+
+  .ghb-issue-view[data-narrow="true"] .ghb-wave-row {
+    gap: 5px;
+    padding: 5px 6px;
+  }
+
+  .ghb-issue-view[data-narrow="true"] .ghb-wave-row .ghb-issue-number {
+    min-width: 28px;
+  }
+
+  .ghb-issue-view[data-narrow="true"] .ghb-wave-main {
+    gap: 2px;
+  }
+
   /* --- PR dependency tree (T5) --- */
 
   .ghb-pr-view {

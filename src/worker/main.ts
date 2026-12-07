@@ -110,7 +110,11 @@ export default function activate(orca: OrcaWorkerApi): void {
     if (input?.view === 'issue' || input?.view === 'pr') {
       await orca.storage.set(VIEW_ACTIVE_KEY, input.view)
     }
-    if (input?.issueLayout === 'tree' || input?.issueLayout === 'focus') {
+    if (
+      input?.issueLayout === 'tree' ||
+      input?.issueLayout === 'focus' ||
+      input?.issueLayout === 'order'
+    ) {
       await orca.storage.set(VIEW_LAYOUT_KEYS.issue, input.issueLayout)
     }
     if (input?.prLayout === 'tree' || input?.prLayout === 'focus') {

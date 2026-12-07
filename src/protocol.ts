@@ -25,7 +25,7 @@ declare module 'orca' {
     'board.setUiState': {
       input: {
         view?: 'issue' | 'pr'
-        issueLayout?: 'tree' | 'focus'
+        issueLayout?: 'tree' | 'focus' | 'order'
         prLayout?: 'tree' | 'focus'
         focus?: { issue?: number; pr?: number }
         /** Wide Issue tree: draw the active row's blocking edges. */

@@ -17,11 +17,15 @@ import { focusPr, initialPrFocus, type PrFocusState } from './pr-focus.ts'
 /** The two views the header switches between. */
 export type BoardView = 'issue' | 'pr'
 
-/** The two layouts each view can render. */
-export type BoardLayout = 'tree' | 'focus'
+/** The Issue view adds the execution-order layout; the PR view keeps two. */
+export type IssueLayout = 'tree' | 'focus' | 'order'
+export type PrLayout = 'tree' | 'focus'
+
+/** Any layout a view might ask for; each view validates the value it accepts. */
+export type BoardLayout = IssueLayout | PrLayout
 
 /** A layout remembered for one view. */
-export type StoredLayouts = Partial<Record<BoardView, BoardLayout>>
+export type StoredLayouts = { issue?: IssueLayout; pr?: PrLayout }
 
 /** The wide-page Issue tree option and the row it currently pins. */
 export type IssueLinesState = {
@@ -36,7 +40,7 @@ export type IssueLinesState = {
  */
 export type BoardViewState = {
   view: BoardView
-  layouts: Record<BoardView, BoardLayout>
+  layouts: { issue: IssueLayout; pr: PrLayout }
   issueFocus: IssueFocusState
   prFocus: PrFocusState
 } & IssueLinesState
@@ -54,7 +58,7 @@ export type JumpOutcome = {
 export const VIEW_STORAGE_KEYS: Record<BoardView, string> = VIEW_LAYOUT_KEYS
 
 /** First open defaults: Issue opens as the dependency tree, PR as the focus layout. */
-export const DEFAULT_LAYOUTS: Record<BoardView, BoardLayout> = {
+export const DEFAULT_LAYOUTS: { issue: IssueLayout; pr: PrLayout } = {
   issue: 'tree',
   pr: 'focus'
 }
@@ -158,11 +162,11 @@ export async function saveIssuePinned(
   await storage.set(VIEW_ISSUE_PINNED_KEY, number)
 }
 
-/** Restores remembered layouts; missing or invalid values fall back to the defaults. */
+/** Restores remembered layouts; a value invalid for its view falls back to the default. */
 export async function loadStoredLayouts(storage: LayoutStorage): Promise<StoredLayouts> {
   const [issue, pr] = await Promise.all([
-    readLayout(storage, 'issue'),
-    readLayout(storage, 'pr')
+    readIssueLayout(storage),
+    readPrLayout(storage)
   ])
   const stored: StoredLayouts = {}
   if (issue) stored.issue = issue
@@ -179,20 +183,35 @@ export async function saveLayout(
   await storage.set(VIEW_STORAGE_KEYS[view], layout)
 }
 
-async function readLayout(
-  storage: LayoutStorage,
-  view: BoardView
-): Promise<BoardLayout | null> {
+async function readIssueLayout(storage: LayoutStorage): Promise<IssueLayout | null> {
   try {
-    const value = await storage.get(VIEW_STORAGE_KEYS[view])
-    return isLayout(value) ? value : null
+    const value = await storage.get(VIEW_STORAGE_KEYS.issue)
+    return isIssueLayout(value) ? value : null
   } catch {
     return null
   }
 }
 
-function isLayout(value: unknown): value is BoardLayout {
+async function readPrLayout(storage: LayoutStorage): Promise<PrLayout | null> {
+  try {
+    const value = await storage.get(VIEW_STORAGE_KEYS.pr)
+    return isPrLayout(value) ? value : null
+  } catch {
+    return null
+  }
+}
+
+export function isIssueLayout(value: unknown): value is IssueLayout {
+  return value === 'tree' || value === 'focus' || value === 'order'
+}
+
+export function isPrLayout(value: unknown): value is PrLayout {
   return value === 'tree' || value === 'focus'
+}
+
+/** True when the layout belongs to the given view (PR must never accept `order`). */
+export function isLayoutFor(view: BoardView, value: unknown): value is BoardLayout {
+  return view === 'issue' ? isIssueLayout(value) : isPrLayout(value)
 }
 
 /** A state before any model is available; the renderers fill the focus in. */
@@ -225,7 +244,7 @@ export function initialState(
   }
 }
 
-export function currentLayout(state: BoardViewState): BoardLayout {
+export function currentLayout(state: BoardViewState): IssueLayout | PrLayout {
   return state.layouts[state.view]
 }
 
@@ -235,10 +254,16 @@ export function switchView(state: BoardViewState, view: BoardView): BoardViewSta
   return { ...state, view }
 }
 
-/** Changes the layout of the current view only. */
+/** Changes the layout of the current view only, rejecting a layout it cannot render. */
 export function switchLayout(state: BoardViewState, layout: BoardLayout): BoardViewState {
-  if (state.layouts[state.view] === layout) return state
-  return { ...state, layouts: { ...state.layouts, [state.view]: layout } }
+  if (state.view === 'issue') {
+    if (!isIssueLayout(layout)) return state
+    if (state.layouts.issue === layout) return state
+    return { ...state, layouts: { ...state.layouts, issue: layout } }
+  }
+  if (!isPrLayout(layout)) return state
+  if (state.layouts.pr === layout) return state
+  return { ...state, layouts: { ...state.layouts, pr: layout } }
 }
 
 /** Turns the Issue tree's relation lines on or off; turning them off drops the pin. */

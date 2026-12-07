@@ -9,6 +9,7 @@ import {
 } from './issue-focus.ts'
 import { renderIssueView, WIDE_WIDTH } from './issues.ts'
 import { renderPrView, type PrViewState } from './prs.ts'
+import { renderWaveView } from './waves.ts'
 import { followTheme, installFrameStyles } from './styles.ts'
 import { shouldFollowWorkspace } from './workspace-follow.ts'
 import {
@@ -16,6 +17,7 @@ import {
   emptyViewState,
   focusItem,
   goBack,
+  isLayoutFor,
   jumpToIssue,
   jumpToPr,
   loadStoredViewState,
@@ -97,7 +99,8 @@ function buildShell(root: HTMLElement, surface: BoardSurface): Elements {
   ])
   const layout = segmented<BoardLayout>('布局', [
     { value: 'tree', text: '依赖树' },
-    { value: 'focus', text: '聚焦' }
+    { value: 'focus', text: '聚焦' },
+    { value: 'order', text: '执行顺序' }
   ])
   const switches = el('div', 'ghb-switches')
   switches.append(view.root, layout.root)
@@ -173,11 +176,11 @@ function renderControls(elements: Elements, state: BoardViewState, wide: boolean
     )
   }
   const layout = currentLayout(state)
-  for (const name of ['tree', 'focus'] as const) {
-    elements.layoutButtons[name].setAttribute(
-      'aria-pressed',
-      layout === name ? 'true' : 'false'
-    )
+  for (const name of ['tree', 'focus', 'order'] as const) {
+    const button = elements.layoutButtons[name]
+    // The execution-order layout belongs to the Issue view only.
+    button.hidden = !isLayoutFor(state.view, name)
+    button.setAttribute('aria-pressed', layout === name ? 'true' : 'false')
   }
 
   // The relation-line toggle only exists on the wide Issue dependency tree;
@@ -310,6 +313,7 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
     }
     if (current) paintBody()
   })
+  elements.layoutButtons.order.addEventListener('click', () => chooseLayout('order'))
   elements.follow.addEventListener('click', () => void unfixRepo())
 
   // The wide flag follows the frame width; only the toggle's visibility depends on it.
@@ -687,6 +691,15 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
     elements.body.replaceChildren(...children)
   }
 
+  /** Row shortcut shared by the tree and execution-order layouts. */
+  function focusIssue(model: BoardModel, number: number): void {
+    state = focusItem(state, model, { kind: 'issue', number })
+    state = switchLayout(state, 'focus')
+    persistLayout()
+    renderControls(elements, state, wide)
+    paintBody()
+  }
+
   function renderIssueSection(
     model: BoardModel,
     surface: BoardSurface,
@@ -706,6 +719,15 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
       })
     }
 
+    if (state.layouts.issue === 'order') {
+      return renderWaveView(model, {
+        surface,
+        showClosed,
+        signal,
+        onFocus: (number) => focusIssue(model, number)
+      })
+    }
+
     return renderIssueView(model, {
       surface,
       showClosed,
@@ -717,13 +739,7 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
         state = setIssuePinned(state, number)
         persistPin(number)
       },
-      onFocus: (number) => {
-        state = focusItem(state, model, { kind: 'issue', number })
-        state = switchLayout(state, 'focus')
-        persistLayout()
-        renderControls(elements, state, wide)
-        paintBody()
-      },
+      onFocus: (number) => focusIssue(model, number),
       onPrChip: (number) => jump('pr', number)
     })
   }
