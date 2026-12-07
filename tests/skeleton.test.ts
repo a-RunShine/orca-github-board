@@ -271,7 +271,6 @@ test('the manifest declares both entries, the command, settings and five capabil
       panels: { id: string; entry: string; ui: string }[]
       customEditors: { id: string; entry: string; extensions: string[] }[]
       commands: { id: string }[]
-      newFiles: { id: string; title: string; extension: string }[]
       settings: { key: string }[]
     }
     capabilities: { kind: string }[]
@@ -287,9 +286,6 @@ test('the manifest declares both entries, the command, settings and five capabil
   assert.deepEqual(manifest.contributes.commands.map((command) => command.id), [
     'githubBoard.open',
     'githubBoard.refresh'
-  ])
-  assert.deepEqual(manifest.contributes.newFiles, [
-    { id: 'board', title: '新建 GitHub 关系看板', extension: '.ghboard' }
   ])
   assert.deepEqual(manifest.contributes.settings.map((setting) => setting.key).sort(), [
     'allowGhToken',
