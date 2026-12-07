@@ -896,6 +896,413 @@ export const STYLES = `
   .ghb-root[data-surface="panel"] .ghb-pr-person {
     display: none;
   }
+
+  /* --- Issue focus layout (T4) --- */
+
+  .ghb-focus-btn {
+    flex: none;
+    padding: 0 6px;
+    height: 18px;
+    border: 1px solid rgba(60, 107, 147, 0.35);
+    border-radius: 4px;
+    background: rgba(60, 107, 147, 0.08);
+    color: #2f5a7d;
+    font: inherit;
+    font-size: 9.5px;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+
+  .ghb-focus-btn:hover {
+    background: rgba(60, 107, 147, 0.18);
+  }
+
+  .ghb-focus {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    margin-bottom: 18px;
+  }
+
+  .ghb-focus-crumbs {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    font-size: 11px;
+    color: var(--orca-muted-foreground, #6b7280);
+  }
+
+  .ghb-focus-back:disabled {
+    cursor: default;
+    opacity: 0.45;
+  }
+
+  .ghb-focus-trail {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex: 1;
+    min-width: 0;
+    overflow-x: auto;
+    white-space: nowrap;
+  }
+
+  .ghb-crumb {
+    padding: 1px 6px;
+    border: 1px solid transparent;
+    border-radius: 5px;
+    background: transparent;
+    color: #5b5850;
+    font: inherit;
+    font-size: 11px;
+    cursor: pointer;
+  }
+
+  .ghb-crumb:hover {
+    background: rgba(127, 127, 127, 0.1);
+    color: ${FOREGROUND};
+  }
+
+  .ghb-crumb.here {
+    border-color: rgba(60, 107, 147, 0.3);
+    background: rgba(60, 107, 147, 0.12);
+    color: #2f5a7d;
+    font-weight: 600;
+  }
+
+  .ghb-crumb-sep {
+    color: #b0aca3;
+    font-size: 10px;
+  }
+
+  .ghb-focus-exit {
+    margin-left: auto;
+  }
+
+  .ghb-focus-main {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(250px, 1.12fr) minmax(0, 1fr);
+    gap: 18px;
+    align-items: start;
+  }
+
+  .ghb-focus-col {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    min-width: 0;
+  }
+
+  .ghb-focus-col-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 2px;
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--orca-muted-foreground, #6b7280);
+  }
+
+  .ghb-focus-count {
+    padding: 0 5px;
+    border-radius: 999px;
+    background: rgba(127, 127, 127, 0.12);
+    font-size: 9px;
+    font-weight: 400;
+    letter-spacing: 0;
+  }
+
+  .ghb-focus-list {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+
+  .ghb-focus-node {
+    position: relative;
+    padding: 7px 9px;
+    border: 1px solid var(--orca-border, #e3e6ea);
+    border-radius: 7px;
+    background: var(--orca-background, #ffffff);
+    cursor: pointer;
+    transition: border-color 0.12s, box-shadow 0.12s;
+  }
+
+  .ghb-focus-node:hover {
+    border-color: #b9c7d5;
+    box-shadow: 0 2px 7px rgba(0, 0, 0, 0.06);
+  }
+
+  .ghb-focus-node:focus-visible {
+    outline: 2px solid #3c6b93;
+    outline-offset: -2px;
+  }
+
+  .ghb-focus-node-tag {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin-bottom: 3px;
+    padding-right: 38px;
+    font-size: 9.5px;
+    color: var(--orca-muted-foreground, #6b7280);
+  }
+
+  .ghb-focus-num {
+    padding: 0 4px;
+    border-radius: 4px;
+    background: rgba(60, 107, 147, 0.1);
+    color: #4a6c88;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 10px;
+    font-weight: 600;
+  }
+
+  .ghb-focus-node-title {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    font-size: 12px;
+    line-height: 1.35;
+    color: ${FOREGROUND};
+  }
+
+  .ghb-focus-node-meta {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 5px;
+    font-size: 10px;
+    color: var(--orca-muted-foreground, #6b7280);
+  }
+
+  .ghb-focus-people {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .ghb-focus-move {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    padding: 0 5px;
+    height: 18px;
+    border: 1px solid rgba(60, 107, 147, 0.35);
+    border-radius: 4px;
+    background: rgba(60, 107, 147, 0.08);
+    color: #2f5a7d;
+    font: inherit;
+    font-size: 9.5px;
+    cursor: pointer;
+  }
+
+  .ghb-focus-move:hover {
+    background: rgba(60, 107, 147, 0.18);
+  }
+
+  .ghb-focus-empty {
+    margin: 0;
+    padding: 8px 2px;
+    border: 1px dashed var(--orca-border, #e0ddd6);
+    border-radius: 7px;
+    text-align: center;
+    font-size: 11px;
+    color: var(--orca-muted-foreground, #9b978e);
+  }
+
+  .ghb-focus-card {
+    padding: 13px 14px;
+    border: 1px solid #9db6cb;
+    border-radius: 8px;
+    background: var(--orca-background, #ffffff);
+    box-shadow: 0 4px 16px rgba(36, 58, 78, 0.1);
+    cursor: pointer;
+  }
+
+  .ghb-focus-card:focus-visible {
+    outline: 2px solid #3c6b93;
+    outline-offset: 2px;
+  }
+
+  .ghb-focus-card-tag {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 6px;
+    font-size: 10px;
+    color: var(--orca-muted-foreground, #6b7280);
+  }
+
+  .ghb-focus-card-title {
+    margin: 0 0 7px;
+    font-size: 15px;
+    line-height: 1.4;
+    font-weight: 650;
+    color: ${FOREGROUND};
+  }
+
+  .ghb-focus-card-labels {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-bottom: 8px;
+  }
+
+  .ghb-focus-card-meta {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 9px;
+    padding-top: 8px;
+    border-top: 1px solid var(--orca-border, #f1efea);
+    font-size: 10.5px;
+    color: var(--orca-muted-foreground, #6b7280);
+  }
+
+  .ghb-focus-hint {
+    margin: 8px 0 0;
+    font-size: 9.5px;
+    color: var(--orca-muted-foreground, #9b978e);
+  }
+
+  .ghb-focus-tail {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    padding-top: 10px;
+    border-top: 1px solid var(--orca-border, #e3e6ea);
+  }
+
+  .ghb-focus-tail-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 7px;
+  }
+
+  .ghb-focus-tail-list .ghb-focus-node {
+    flex: 1 1 220px;
+    min-width: 0;
+  }
+
+  .ghb-focus-empty-view {
+    max-width: 420px;
+    margin: 5vh auto 0;
+    text-align: center;
+  }
+
+  .ghb-minimap {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 6px 12px;
+    border-top: 1px solid var(--orca-border, #e3e6ea);
+    background: rgba(127, 127, 127, 0.05);
+  }
+
+  .ghb-minimap-label {
+    flex: none;
+    width: 66px;
+    font-size: 10px;
+    line-height: 1.5;
+    color: var(--orca-muted-foreground, #9b978e);
+  }
+
+  .ghb-minimap-label b {
+    display: block;
+    font-size: 10.5px;
+    font-weight: 600;
+    color: var(--orca-muted-foreground, #6b7280);
+  }
+
+  .ghb-minimap-svg {
+    flex: 1;
+    min-width: 0;
+    height: 92px;
+  }
+
+  .ghb-mm-edge {
+    fill: none;
+    stroke: rgba(127, 127, 127, 0.35);
+    stroke-width: 1;
+  }
+
+  .ghb-mm-edge--blocks {
+    stroke: rgba(180, 87, 58, 0.45);
+  }
+
+  .ghb-mm-node {
+    cursor: pointer;
+  }
+
+  .ghb-mm-node circle {
+    fill: var(--orca-background, #ffffff);
+    stroke: #a9a59b;
+    stroke-width: 1.2;
+  }
+
+  .ghb-mm-node:hover circle {
+    stroke: #3c6b93;
+    stroke-width: 1.8;
+  }
+
+  .ghb-mm-node text {
+    fill: var(--orca-muted-foreground, #7d7a71);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 5.6px;
+    pointer-events: none;
+  }
+
+  .ghb-mm-node.focus circle {
+    fill: var(--orca-foreground, #2b2a24);
+    stroke: var(--orca-foreground, #2b2a24);
+  }
+
+  .ghb-mm-node.focus text {
+    fill: var(--orca-background, #ffffff);
+  }
+
+  .ghb-mm-node .ghb-mm-ring {
+    fill: none;
+    stroke: #8aa6bd;
+    stroke-width: 1.4;
+    opacity: 0.9;
+  }
+
+  .ghb-focus[data-narrow="true"] .ghb-focus-main {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+
+  .ghb-focus[data-narrow="true"] .ghb-focus-col[data-side="up"] {
+    order: 1;
+  }
+
+  .ghb-focus[data-narrow="true"] .ghb-focus-col[data-side="center"] {
+    order: 2;
+  }
+
+  .ghb-focus[data-narrow="true"] .ghb-focus-col[data-side="down"] {
+    order: 3;
+  }
+
+  .ghb-focus[data-narrow="true"] .ghb-focus-tail-list {
+    flex-direction: column;
+  }
+
+  .ghb-focus[data-narrow="true"] .ghb-focus-card-labels,
+  .ghb-focus[data-narrow="true"] .ghb-focus-people {
+    display: none;
+  }
+
+  .ghb-focus[data-narrow="true"] .ghb-minimap-label {
+    width: 54px;
+    font-size: 9px;
+  }
 `
 
 /** Paints the frame background/foreground and installs the inline stylesheet. */

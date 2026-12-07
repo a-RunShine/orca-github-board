@@ -1,6 +1,12 @@
 import '../protocol.ts'
 import type { BoardError, BoardModel, BoardResult } from '../worker/model.ts'
 import { renderErrorState } from './errors.ts'
+import {
+  createIssueFocusState,
+  normalizeIssueFocus,
+  renderIssueFocus,
+  type IssueFocusState
+} from './issue-focus.ts'
 import { renderIssueView } from './issues.ts'
 import { renderPrView } from './prs.ts'
 import { followTheme, installFrameStyles } from './styles.ts'
@@ -70,6 +76,27 @@ function showModel(
   elements.repo.textContent = `${model.repo.owner}/${model.repo.name}`
   elements.repo.title = model.repo.url
   elements.demo.hidden = !model.demo
+  paintBody(elements, model, surface, view)
+}
+
+/**
+ * Paints the counts, the issue section (dependency tree or focus layout) and the
+ * PR section. The focus layout repaints itself on node clicks; entering or
+ * leaving it repaints the whole body so observers are rebuilt.
+ */
+function paintBody(
+  elements: Elements,
+  model: BoardModel,
+  surface: BoardSurface,
+  view: ViewState
+): void {
+  view.issueFocus = normalizeIssueFocus(model, view.issueFocus)
+
+  view.issueView?.abort()
+  view.issueView = new AbortController()
+  const signal = view.issueView.signal
+  const issueSurface: BoardSurface =
+    elements.root.dataset.surface === 'panel' ? 'panel' : 'editor'
 
   const counts = el(
     'p',
@@ -77,20 +104,36 @@ function showModel(
     `开放 issue ${model.counts.openIssues} · 开放 PR ${model.counts.openPrs} · 刷新于 ${formatTime(model.fetchedAt)}`
   )
 
-  view.issueView?.abort()
-  view.issueView = new AbortController()
-  const issueView = renderIssueView(model, {
-    surface: elements.root.dataset.surface === 'panel' ? 'panel' : 'editor',
-    showClosed: view.showClosed,
-    signal: view.issueView.signal
-  })
+  let issueSection: HTMLElement
+  if (view.layout === 'focus') {
+    issueSection = renderIssueFocus(model, view.issueFocus, {
+      surface: issueSurface,
+      showClosed: view.showClosed,
+      signal,
+      onExit: () => {
+        view.layout = 'tree'
+        paintBody(elements, model, surface, view)
+      }
+    })
+  } else {
+    issueSection = renderIssueView(model, {
+      surface: issueSurface,
+      showClosed: view.showClosed,
+      signal,
+      onFocus: (number) => {
+        view.issueFocus = createIssueFocusState(model, number)
+        view.layout = 'focus'
+        paintBody(elements, model, surface, view)
+      }
+    })
+  }
 
-  const children: HTMLElement[] = [counts, issueView]
-
-  children.push(el('h2', 'ghb-section-title', `PR（${model.prs.length}）`))
-  children.push(renderPrView(model, { surface }))
-
-  elements.body.replaceChildren(...children)
+  elements.body.replaceChildren(
+    counts,
+    issueSection,
+    el('h2', 'ghb-section-title', `PR（${model.prs.length}）`),
+    renderPrView(model, { surface })
+  )
 }
 
 function formatTime(iso: string): string {
@@ -111,6 +154,9 @@ function showError(elements: Elements, error: BoardError, reload: () => void): v
 type ViewState = {
   showClosed: boolean
   issueView: AbortController | null
+  /** In-memory layout switch for T4; T7 owns the visible toggle and persistence. */
+  layout: 'tree' | 'focus'
+  issueFocus: IssueFocusState
 }
 
 /**
@@ -123,7 +169,12 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
   const elements = buildShell(root, options.surface)
   showLoading(elements)
 
-  const view: ViewState = { showClosed: false, issueView: null }
+  const view: ViewState = {
+    showClosed: false,
+    issueView: null,
+    layout: 'tree',
+    issueFocus: { focus: null, history: [] }
+  }
 
   void start()
 

@@ -7,6 +7,7 @@ import type {
 } from './github.ts'
 import type {
   BoardModel,
+  FocusNeighborhood,
   IssueGroup,
   IssueNode,
   IssueWorkState,
@@ -64,7 +65,7 @@ export function buildModel(input: BuildInput): BoardModel {
     issueGroups: buildIssueGroups(visibleIssues, index),
     prGroups: buildPrGroups(prs),
     edges: [...buildIssueEdges(input.issues, visibleNumbers, repoFullName), ...buildPrEdges(prs)],
-    issueFocus: {},
+    issueFocus: buildIssueFocus(issues),
     prFocus: {},
     counts: {
       openIssues,
@@ -637,6 +638,36 @@ function resolveRoot(number: number, index: IssueIndex): number {
   }
   index.roots.set(number, current)
   return current
+}
+
+/**
+ * Focus neighbourhoods for every visible issue. Upstream is the parent plus the
+ * issues blocking it; downstream is its children plus the issues it blocks; tail
+ * is the pull requests that close it. Empty groups stay in the record.
+ */
+function buildIssueFocus(issues: IssueNode[]): Record<string, FocusNeighborhood> {
+  const focus: Record<string, FocusNeighborhood> = {}
+  for (const issue of issues) {
+    focus[String(issue.number)] = {
+      focus: issue.number,
+      upstream: sortedNumbers([issue.parent, ...issue.blockedBy]),
+      downstream: sortedNumbers([...issue.subIssues, ...issue.blocking]),
+      tail: sortedNumbers(issue.closedByPrs)
+    }
+  }
+  return focus
+}
+
+/** Drops nulls and duplicates, then sorts ascending so the UI renders a stable list. */
+function sortedNumbers(numbers: (number | null)[]): number[] {
+  const seen = new Set<number>()
+  const result: number[] = []
+  for (const number of numbers) {
+    if (number === null || seen.has(number)) continue
+    seen.add(number)
+    result.push(number)
+  }
+  return result.sort(ascending)
 }
 
 function buildIssueEdges(
