@@ -627,6 +627,17 @@ export const STYLES = `
     flex: 1 1 100%;
   }
 
+  /* The sidebar is routinely 500-640px wide: labels, assignees and sub-issue
+     progress are the first things to go, so the title and the tail chips keep
+     their full text instead of being squeezed into ellipses. */
+  @media (max-width: 640px) {
+    .ghb-root[data-surface="panel"] .ghb-issue-labels,
+    .ghb-root[data-surface="panel"] .ghb-issue-people,
+    .ghb-root[data-surface="panel"] .ghb-issue-progress {
+      display: none;
+    }
+  }
+
   @media (max-width: 480px) {
     .ghb-heading {
       flex: 1 1 100%;
@@ -936,8 +947,11 @@ export const STYLES = `
     background: var(--ghb-ok-strong);
   }
 
+  /* The tail keeps its chips' full width; the title column gives way first.
+     Without flex none a crowded row squeezes the tail to a sliver and the
+     last chip is clipped to its first character (seen in the right sidebar). */
   .ghb-issue-tail {
-    flex: 0 1 auto;
+    flex: none;
     display: inline-flex;
     flex-wrap: wrap;
     align-items: center;
@@ -949,6 +963,7 @@ export const STYLES = `
 
   .ghb-pr-chip {
     display: inline-flex;
+    flex: none;
     align-items: center;
     height: 17px;
     padding: 0 5px;
@@ -959,6 +974,7 @@ export const STYLES = `
     font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
     font-size: 9.5px;
     font-weight: 400;
+    white-space: nowrap;
     cursor: pointer;
   }
 
@@ -1006,6 +1022,7 @@ export const STYLES = `
 
   .ghb-rel-chip {
     display: inline-flex;
+    flex: none;
     align-items: center;
     max-width: 100%;
     height: 16px;
