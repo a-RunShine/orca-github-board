@@ -63,17 +63,29 @@ test('cross-epic blocking participates in the global layering', () => {
     item(200, [], { root: 200, epic: true, groupTitle: 'Epic B' })
   ])
 
-  assert.deepEqual(waveNumbers(groups), [
-    [100, 101, 200],
-    [201]
-  ])
+  // The epic roots #100 and #200 are titles, so they take no wave slot.
+  assert.deepEqual(waveNumbers(groups), [[101], [201]])
   const epicA = groups.find((group) => group.key === 'epic:100')
   const epicB = groups.find((group) => group.key === 'epic:200')
-  assert.deepEqual(epicA?.waves, [{ index: 1, issueNumbers: [100, 101] }])
-  assert.deepEqual(epicB?.waves, [
-    { index: 1, issueNumbers: [200] },
-    { index: 2, issueNumbers: [201] }
+  assert.deepEqual(epicA?.waves, [{ index: 1, issueNumbers: [101] }])
+  assert.deepEqual(epicB?.waves, [{ index: 2, issueNumbers: [201] }])
+})
+
+test('an epic root becomes the block title and never occupies a wave', () => {
+  const groups = buildIssueWaves([
+    item(100, [], { root: 100, epic: true, groupTitle: 'Epic' }),
+    item(101, [100], { root: 100, epic: true, groupTitle: 'Epic' }),
+    item(102, [101], { root: 100, epic: true, groupTitle: 'Epic' })
   ])
+
+  assert.deepEqual(waveNumbers(groups), [[101], [102]])
+  assert.equal(groups.length, 1)
+  assert.equal(groups[0].key, 'epic:100')
+  assert.equal(groups[0].title, 'Epic')
+  assert.equal(
+    groups[0].waves.some((wave) => wave.issueNumbers.includes(100)),
+    false
+  )
 })
 
 test('a visible closed blocker is already satisfied', () => {
@@ -114,10 +126,12 @@ test('each wave sorts its issue numbers ascending, regardless of input order', (
 test('epic groups sort by root, orphans go last, and empty waves are skipped', () => {
   const groups = buildIssueWaves([
     item(300, [], { root: 300, epic: true, groupTitle: 'Gamma' }),
-    item(200, [101], { root: 200, epic: true, groupTitle: 'Beta' }),
+    item(201, [101], { root: 200, epic: true, groupTitle: 'Beta' }),
     item(101, [], { root: 100, epic: true, groupTitle: 'Alpha' }),
     item(400),
-    item(100, [], { root: 100, epic: true, groupTitle: 'Alpha' })
+    item(100, [], { root: 100, epic: true, groupTitle: 'Alpha' }),
+    item(200, [], { root: 200, epic: true, groupTitle: 'Beta' }),
+    item(301, [], { root: 300, epic: true, groupTitle: 'Gamma' })
   ])
 
   assert.deepEqual(
@@ -131,10 +145,10 @@ test('epic groups sort by root, orphans go last, and empty waves are skipped', (
   )
   // Beta has no issue in the global first wave, so its list starts at index 2.
   assert.deepEqual(groups.find((group) => group.key === 'epic:200')?.waves, [
-    { index: 2, issueNumbers: [200] }
+    { index: 2, issueNumbers: [201] }
   ])
   assert.deepEqual(groups.find((group) => group.key === 'epic:300')?.waves, [
-    { index: 1, issueNumbers: [300] }
+    { index: 1, issueNumbers: [301] }
   ])
   assert.deepEqual(groups.find((group) => group.key === 'orphan')?.waves, [
     { index: 1, issueNumbers: [400] }

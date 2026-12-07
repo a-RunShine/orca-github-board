@@ -108,9 +108,11 @@ function renderWaveGroup(
   const section = element('section', 'ghb-issue-group ghb-wave-group')
   section.dataset.kind = group.kind
 
+  const root = epicRootOf(group.key)
+  const marker = group.kind === 'epic' ? (root === null ? '#' : `#${root}`) : '⌂'
   const head = element('div', 'ghb-issue-group-head')
   head.append(
-    element('span', 'ghb-group-marker', group.kind === 'epic' ? '#' : '⌂'),
+    element('span', 'ghb-group-marker', marker),
     element('span', 'ghb-group-title', group.title),
     element('span', 'ghb-group-count', `${total} 个 issue`)
   )
@@ -285,6 +287,13 @@ function openReference(reference: string): void {
 function peopleText(issue: IssueNode): string {
   if (issue.assignees.length === 0) return '未分配'
   return issue.assignees.map((person) => person.name ?? person.login).join('、')
+}
+
+/** The epic root number stored in a group key such as `epic:18`. */
+function epicRootOf(key: string): number | null {
+  if (!key.startsWith('epic:')) return null
+  const number = Number(key.slice('epic:'.length))
+  return Number.isFinite(number) ? number : null
 }
 
 function emptyState(model: BoardModel, options: WaveViewOptions): HTMLElement {

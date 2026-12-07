@@ -719,11 +719,14 @@ export type WaveIssueInput = {
  * groups only filter them, so an empty wave is simply absent from a group.
  */
 export function buildIssueWaves(issues: WaveIssueInput[]): IssueWaveGroup[] {
-  const visible = new Map(issues.map((issue) => [issue.number, issue]))
+  // An epic root is the block heading, not a work item: it never occupies a
+  // wave. Children stay in the layering, so a blocked ticket can start wave 1.
+  const items = issues.filter((issue) => !(issue.epic && issue.number === issue.root))
+  const visible = new Map(items.map((issue) => [issue.number, issue]))
 
   // Unsatisfied blockers of each open issue. Closed or absent blockers are satisfied.
   const blockersOf = new Map<number, number[]>()
-  for (const issue of issues) {
+  for (const issue of items) {
     if (issue.state !== 'open') continue
     const blockers: number[] = []
     for (const number of issue.blockedBy) {
@@ -735,7 +738,7 @@ export function buildIssueWaves(issues: WaveIssueInput[]): IssueWaveGroup[] {
     blockersOf.set(issue.number, blockers)
   }
 
-  const remaining = new Set(issues.map((issue) => issue.number))
+  const remaining = new Set(items.map((issue) => issue.number))
   const waves: Wave[] = []
   let index = 1
   while (remaining.size > 0) {
@@ -757,7 +760,7 @@ export function buildIssueWaves(issues: WaveIssueInput[]): IssueWaveGroup[] {
     string,
     { root: number; epic: boolean; title: string; members: Set<number> }
   >()
-  for (const issue of issues) {
+  for (const issue of items) {
     const key = issue.epic ? `epic:${issue.root}` : 'orphan'
     let group = groups.get(key)
     if (!group) {
