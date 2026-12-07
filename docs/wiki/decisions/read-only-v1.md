@@ -4,4 +4,4 @@
 
 2026-12-07：理由：写操作要处理权限、误操作、并发冲突和 GitHub 侧的副作用；先把「看得清」做好。用户已确认。
 
-相关：[关系范围](relationship-scope.md)、[UI 形态](../open-questions/ui-shape.md)。
+相关：[关系范围](relationship-scope.md)、[UI 形态](ui-shape.md)。

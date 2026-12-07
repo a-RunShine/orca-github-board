@@ -8,6 +8,7 @@
 - [关系范围](decisions/relationship-scope.md) — 第一版只画哪些关系
 - [仓库绑定](decisions/repo-binding.md) — 看板如何决定看哪个仓库
 - [只读第一版](decisions/read-only-v1.md) — 为什么先不做写操作
+- [UI 形态](decisions/ui-shape.md) — C+B、Issue/PR 分开、双布局、双入口、状态推导
 
 ## 子系统与调研
 
@@ -20,4 +21,4 @@
 
 ## 未决
 
-- [UI 形态](open-questions/ui-shape.md) — 已选 C+B、Issue/PR 分开、双布局、双入口；剩状态/token/跨仓库
+暂无。设计树已清空，下一步是写 spec 和 tickets。

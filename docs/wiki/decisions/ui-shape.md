@@ -1,4 +1,4 @@
-# UI 形态（未决）
+# UI 形态
 
 2026-12-07：以下三件事还没有定，等 UI 原型出来再拍板：
 
@@ -62,4 +62,15 @@
 - token 获取方式：自动读本机 `gh auth token` / 手动粘贴。
 - 跨仓库关联是否显示（例如另一个仓库的 PR 关闭了本仓库的 issue）。
 
-相关：[项目一句话](../project/brief.md)、[仓库绑定](../decisions/repo-binding.md)、[Orca 插件能力](../subsystems/orca-plugin-sdk.md)、[词汇表](../../../GLOSSARY.md)、[ADR-0001](../../adr/0001-split-issue-and-pr-views.md)。
+（以上已被下条取代。）
+
+2026-12-07：最后几个决定的回答：
+
+- 状态徽章自己推：closed = 已关闭；open 且没有打开的关联 PR = 待办；open 且有打开的关联 PR = 进行中；有等待评审的 PR = 待评审。PR 视图用 PR 自己的状态：草稿 / 开放 / 待评审 / 已合并 / 已关闭。PR 的「显示已关闭」包括已合并。
+- token：第一次打开自动读本机 `gh auth token`，先弹说明征得同意；失败再让用户粘贴；设置里可以换专用 token。
+- 跨仓库关联：只显示当前仓库的关系；跨仓库关联在行尾显示成 `owner/repo#N` 的 chip，不画线、不展开。
+- 排序：树内优先用 GitHub 子 issue 的顺序，没有就按编号；PR 栈内按 base/head 链顺序；同一个 issue 的多个 PR 按更新时间。
+
+2026-12-07：设计树已清空。下一步是写 spec 和 tickets；用户尚未选择流程。
+
+相关：[项目一句话](../project/brief.md)、[仓库绑定](repo-binding.md)、[Orca 插件能力](../subsystems/orca-plugin-sdk.md)、[词汇表](../../../GLOSSARY.md)、[ADR-0001](../../adr/0001-split-issue-and-pr-views.md)。
