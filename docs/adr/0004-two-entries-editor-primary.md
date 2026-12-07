@@ -21,3 +21,9 @@
 决定：在命令入口之外，再加 `contributes.newFiles`（「+」菜单和命令面板里的「新建 GitHub 关系看板」），创建未命名的 `.ghboard` 文件并由自定义编辑器打开。
 
 理由：v0.1.0 只有命令入口，用户找不到「新建看板」；issue #15 要求补上。代价是会在仓库根留下 `untitled.ghboard`，这一点在原型阶段已经知道并接受。命令入口保持不变，仍然创建/复用 `.orca/board.ghboard` 指针文件；两个入口并存。
+
+## 2026-12-07 补充：v0.1.2 移除 `newFiles`
+
+决定：撤掉 v0.1.1 加的 `newFiles`（「+」菜单里的「新建 GitHub 关系看板」）。
+
+原因：Orca 的 `newFiles` 只能把未命名文件落在当前工作区根目录，manifest 没有指定目录的字段，实际使用会在项目目录里留下未跟踪的 `untitled.ghboard`。用户明确不想要这个文件。入口回到只有命令：`githubBoard.open` 创建/复用 `.orca/board.ghboard`，项目目录保持干净。代价是「+」菜单里没有看板入口。
