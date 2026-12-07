@@ -50,7 +50,8 @@ export default function activate(orca: OrcaWorkerApi): void {
         model: buildModel({
           ...fetched.data,
           repo: repo.repo,
-          includeClosed
+          includeClosed,
+          currentBranch: await readCurrentBranch(orca)
         })
       }
     } catch (error) {
@@ -117,6 +118,17 @@ async function resolveTargetRepo(orca: OrcaWorkerApi): Promise<RepoResult> {
   const workspace = await readWorkspace(orca)
   if (!workspace.ok) return workspace
   return resolveRepo(orca, workspace.workspace.path)
+}
+
+/** The focused workspace's branch, used to pick the PR the board focuses first. */
+async function readCurrentBranch(orca: OrcaWorkerApi): Promise<string | undefined> {
+  try {
+    const context = await orca.host.call('workspace.readContext', {})
+    const branch = (context as { branch?: unknown } | null)?.branch
+    return typeof branch === 'string' && branch ? branch : undefined
+  } catch {
+    return undefined
+  }
 }
 
 async function readDemoFlag(orca: OrcaWorkerApi): Promise<boolean> {

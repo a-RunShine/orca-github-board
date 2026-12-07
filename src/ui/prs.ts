@@ -1,7 +1,27 @@
 import type { BoardModel, Person, PrGroup, PrNode, PrStatus } from '../worker/model.ts'
+import {
+  ensurePrFocus,
+  focusPr,
+  initialPrFocus,
+  renderPrFocus,
+  type PrFocusState
+} from './pr-focus.ts'
+
+/** Layout and focus the PR view keeps between renders. */
+export type PrViewState = {
+  layout: 'focus' | 'tree'
+  focus: PrFocusState
+}
+
+export function createPrViewState(model: BoardModel): PrViewState {
+  return { layout: 'focus', focus: initialPrFocus(model) }
+}
 
 export type PrViewOptions = {
   surface?: 'panel' | 'editor'
+  state?: PrViewState
+  /** Called after the view changed its own state; the caller repaints it. */
+  onChange?: () => void
 }
 
 const STATUS_LABELS: Record<PrStatus, string> = {
@@ -52,11 +72,60 @@ function openExternal(url: string): void {
 }
 
 /**
- * PR dependency tree: stacks first, then PRs grouped by the issue they close, then
- * standalone PRs. Returns the view element so board.ts can place it in the board.
+ * The PR view: focus layout by default, dependency tree when the breadcrumb asks
+ * for it. The state lives with the caller so a reload keeps the focus.
  */
 export function renderPrView(model: BoardModel, options: PrViewOptions = {}): HTMLElement {
   const view = el('section', 'ghb-pr-view')
+  view.dataset.surface = options.surface ?? 'editor'
+
+  const state = options.state ?? createPrViewState(model)
+  ensurePrFocus(state.focus, model)
+
+  const paint = (): void => {
+    if (state.layout === 'focus') {
+      view.replaceChildren(
+        renderPrFocus(model, state.focus, {
+          surface: options.surface,
+          onFocusChange: repaint,
+          onShowTree: () => {
+            state.layout = 'tree'
+            repaint()
+          }
+        })
+      )
+      return
+    }
+    view.replaceChildren(
+      renderPrTree(model, {
+        surface: options.surface,
+        onFocus: (number) => {
+          state.layout = 'focus'
+          focusPr(state.focus, number)
+          repaint()
+        }
+      })
+    )
+  }
+
+  const repaint = (): void => {
+    if (options.onChange) options.onChange()
+    else paint()
+  }
+
+  paint()
+  return view
+}
+
+/**
+ * PR dependency tree: stacks first, then PRs grouped by the issue they close, then
+ * standalone PRs. Each row can hand its PR to the focus layout.
+ */
+function renderPrTree(
+  model: BoardModel,
+  options: { surface?: 'panel' | 'editor'; onFocus?: (number: number) => void }
+): HTMLElement {
+  const view = el('div', 'ghb-pr-tree-view')
   view.dataset.surface = options.surface ?? 'editor'
 
   if (model.prs.length === 0) {
@@ -69,7 +138,7 @@ export function renderPrView(model: BoardModel, options: PrViewOptions = {}): HT
   const byNumber = new Map(model.prs.map((node) => [node.number, node]))
 
   for (const group of model.prGroups) {
-    groups.append(renderGroup(group, byNumber, model))
+    groups.append(renderGroup(group, byNumber, model, options.onFocus))
   }
 
   if (groups.childElementCount === 0) {
@@ -105,7 +174,8 @@ function emptyState(model: BoardModel): HTMLElement {
 function renderGroup(
   group: PrGroup,
   byNumber: Map<number, PrNode>,
-  model: BoardModel
+  model: BoardModel,
+  onFocus?: (number: number) => void
 ): HTMLElement {
   const section = el('section', 'ghb-pr-group')
   section.dataset.kind = group.kind
@@ -126,13 +196,16 @@ function renderGroup(
   group.prNumbers.forEach((number, index) => {
     const node = byNumber.get(number)
     if (!node) return
-    rows.append(prRow(node, { depth: showDepth ? index : 0, model }))
+    rows.append(prRow(node, { depth: showDepth ? index : 0, model, onFocus }))
   })
   section.append(rows)
   return section
 }
 
-function prRow(node: PrNode, options: { depth: number; model: BoardModel }): HTMLElement {
+function prRow(
+  node: PrNode,
+  options: { depth: number; model: BoardModel; onFocus?: (number: number) => void }
+): HTMLElement {
   const row = el('div', 'ghb-pr-row')
   row.dataset.pr = String(node.number)
   row.dataset.depth = String(options.depth)
@@ -158,6 +231,18 @@ function prRow(node: PrNode, options: { depth: number; model: BoardModel }): HTM
   )
   row.append(personChip(node.author))
   row.append(chips(node, options.model))
+
+  if (options.onFocus) {
+    const focus = el('button', 'ghb-pr-focus-btn', '聚焦')
+    focus.type = 'button'
+    focus.title = `在聚焦视图中查看 #${node.number}`
+    focus.addEventListener('click', (event) => {
+      event.stopPropagation()
+      options.onFocus?.(node.number)
+    })
+    row.append(focus)
+  }
+
   return row
 }
 

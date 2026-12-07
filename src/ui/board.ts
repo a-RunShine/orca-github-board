@@ -2,7 +2,7 @@ import '../protocol.ts'
 import type { BoardError, BoardModel, BoardResult } from '../worker/model.ts'
 import { renderErrorState } from './errors.ts'
 import { renderIssueView } from './issues.ts'
-import { renderPrView } from './prs.ts'
+import { createPrViewState, renderPrView, type PrViewState } from './prs.ts'
 import { followTheme, installFrameStyles } from './styles.ts'
 
 export type BoardSurface = 'panel' | 'editor'
@@ -88,9 +88,23 @@ function showModel(
   const children: HTMLElement[] = [counts, issueView]
 
   children.push(el('h2', 'ghb-section-title', `PR（${model.prs.length}）`))
-  children.push(renderPrView(model, { surface }))
+  const prHost = el('div', 'ghb-pr-host')
+  children.push(prHost)
+
+  view.prView ??= createPrViewState(model)
+
+  const paintPr = (): void => {
+    prHost.replaceChildren(
+      renderPrView(model, {
+        surface,
+        state: view.prView ?? createPrViewState(model),
+        onChange: paintPr
+      })
+    )
+  }
 
   elements.body.replaceChildren(...children)
+  paintPr()
 }
 
 function formatTime(iso: string): string {
@@ -111,6 +125,7 @@ function showError(elements: Elements, error: BoardError, reload: () => void): v
 type ViewState = {
   showClosed: boolean
   issueView: AbortController | null
+  prView: PrViewState | null
 }
 
 /**
@@ -123,7 +138,7 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
   const elements = buildShell(root, options.surface)
   showLoading(elements)
 
-  const view: ViewState = { showClosed: false, issueView: null }
+  const view: ViewState = { showClosed: false, issueView: null, prView: null }
 
   void start()
 
