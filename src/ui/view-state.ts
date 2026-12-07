@@ -2,6 +2,9 @@ import type { BoardModel } from '../worker/model.ts'
 import {
   VIEW_ACTIVE_KEY,
   VIEW_FOCUS_KEYS,
+  VIEW_ISSUE_LINES_KEY,
+  VIEW_ISSUE_PINNED_KEY,
+  VIEW_ISSUE_RAIL_KEY,
   VIEW_LAYOUT_KEYS
 } from '../storage-keys.ts'
 import {
@@ -25,16 +28,24 @@ export type BoardLayout = IssueLayout | PrLayout
 /** A layout remembered for one view. */
 export type StoredLayouts = { issue?: IssueLayout; pr?: PrLayout }
 
+/** The wide-page Issue tree options and the row the relation lines currently pin. */
+export type IssueLinesState = {
+  issueLines: boolean
+  issueRail: boolean
+  issuePinned: number | null
+}
+
 /**
  * Everything the board needs to decide what to paint: the active view, the layout
- * remembered for each view, and the focus / breadcrumb history of both views.
+ * remembered for each view, the focus / breadcrumb history of both views, and the
+ * Issue tree's relation-line / dependency-rail toggles and pinned row.
  */
 export type BoardViewState = {
   view: BoardView
   layouts: { issue: IssueLayout; pr: PrLayout }
   issueFocus: IssueFocusState
   prFocus: PrFocusState
-}
+} & IssueLinesState
 
 export type ItemRef = { kind: BoardView; number: number }
 
@@ -60,10 +71,10 @@ export type LayoutStorage = {
   set(key: string, value: string): Promise<void>
 }
 
-/** The wider seam for the active view and pinned focus, which store numbers too. */
+/** The wider seam for the active view, pinned focus and the boolean line toggle. */
 export type ViewStateStorage = {
   get(key: string): Promise<unknown>
-  set(key: string, value: string | number): Promise<void>
+  set(key: string, value: string | number | boolean | null): Promise<void>
 }
 
 /** Everything the board restores before its first render. */
@@ -71,19 +82,30 @@ export type StoredViewState = {
   view: BoardView | null
   layouts: StoredLayouts
   focus: Record<BoardView, number | null>
-}
+} & IssueLinesState
 
-/** Restores the active view, both remembered layouts, and the pinned focus numbers. */
+/** Restores the active view, both remembered layouts, pinned focus and the Issue line state. */
 export async function loadStoredViewState(
   storage: ViewStateStorage
 ): Promise<StoredViewState> {
-  const [view, layouts, issueFocus, prFocus] = await Promise.all([
-    readView(storage),
-    loadStoredLayouts(storage),
-    readFocus(storage, 'issue'),
-    readFocus(storage, 'pr')
-  ])
-  return { view, layouts, focus: { issue: issueFocus, pr: prFocus } }
+  const [view, layouts, issueFocus, prFocus, issueLines, issueRail, issuePinned] =
+    await Promise.all([
+      readView(storage),
+      loadStoredLayouts(storage),
+      readFocus(storage, 'issue'),
+      readFocus(storage, 'pr'),
+      readBoolean(storage, VIEW_ISSUE_LINES_KEY),
+      readBoolean(storage, VIEW_ISSUE_RAIL_KEY),
+      readPositiveInteger(storage, VIEW_ISSUE_PINNED_KEY)
+    ])
+  return {
+    view,
+    layouts,
+    focus: { issue: issueFocus, pr: prFocus },
+    issueLines,
+    issueRail,
+    issuePinned
+  }
 }
 
 /** Remembers which view was showing, so a reopened board lands where it was. */
@@ -113,6 +135,50 @@ async function readFocus(
   } catch {
     return null
   }
+}
+
+async function readBoolean(storage: ViewStateStorage, key: string): Promise<boolean> {
+  try {
+    return (await storage.get(key)) === true
+  } catch {
+    return false
+  }
+}
+
+async function readPositiveInteger(
+  storage: ViewStateStorage,
+  key: string
+): Promise<number | null> {
+  try {
+    const value = await storage.get(key)
+    return typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : null
+  } catch {
+    return null
+  }
+}
+
+/** Remembers whether the wide Issue tree draws the active row's relation lines. */
+export async function saveIssueLines(
+  storage: ViewStateStorage,
+  on: boolean
+): Promise<void> {
+  await storage.set(VIEW_ISSUE_LINES_KEY, on)
+}
+
+/** Remembers whether the wide Issue tree shows the dependency rail. */
+export async function saveIssueRail(
+  storage: ViewStateStorage,
+  on: boolean
+): Promise<void> {
+  await storage.set(VIEW_ISSUE_RAIL_KEY, on)
+}
+
+/** Remembers the pinned row; `null` clears it so a reopened board has no pin. */
+export async function saveIssuePinned(
+  storage: ViewStateStorage,
+  number: number | null
+): Promise<void> {
+  await storage.set(VIEW_ISSUE_PINNED_KEY, number)
 }
 
 /** Restores remembered layouts; a value invalid for its view falls back to the default. */
@@ -168,7 +234,10 @@ export function isLayoutFor(view: BoardView, value: unknown): value is BoardLayo
 }
 
 /** A state before any model is available; the renderers fill the focus in. */
-export function emptyViewState(stored: StoredLayouts = {}): BoardViewState {
+export function emptyViewState(
+  stored: StoredLayouts = {},
+  lines: IssueLinesState = { issueLines: false, issueRail: false, issuePinned: null }
+): BoardViewState {
   return {
     view: 'issue',
     layouts: {
@@ -176,13 +245,20 @@ export function emptyViewState(stored: StoredLayouts = {}): BoardViewState {
       pr: stored.pr ?? DEFAULT_LAYOUTS.pr
     },
     issueFocus: { focus: null, history: [] },
-    prFocus: { focus: null, history: [] }
+    prFocus: { focus: null, history: [] },
+    issueLines: lines.issueLines,
+    issueRail: lines.issueRail,
+    issuePinned: lines.issuePinned
   }
 }
 
-export function initialState(model: BoardModel, stored: StoredLayouts = {}): BoardViewState {
+export function initialState(
+  model: BoardModel,
+  stored: StoredLayouts = {},
+  lines?: IssueLinesState
+): BoardViewState {
   return {
-    ...emptyViewState(stored),
+    ...emptyViewState(stored, lines),
     issueFocus: createIssueFocusState(model),
     prFocus: initialPrFocus(model)
   }
@@ -208,6 +284,27 @@ export function switchLayout(state: BoardViewState, layout: BoardLayout): BoardV
   if (!isPrLayout(layout)) return state
   if (state.layouts.pr === layout) return state
   return { ...state, layouts: { ...state.layouts, pr: layout } }
+}
+
+/** Turns the Issue tree's relation lines on or off; turning them off drops the pin. */
+export function setIssueLines(state: BoardViewState, on: boolean): BoardViewState {
+  if (state.issueLines === on && (on || state.issuePinned === null)) return state
+  return { ...state, issueLines: on, issuePinned: on ? state.issuePinned : null }
+}
+
+/** Turns the dependency rail on or off; it is independent of the relation lines. */
+export function setIssueRail(state: BoardViewState, on: boolean): BoardViewState {
+  if (state.issueRail === on) return state
+  return { ...state, issueRail: on }
+}
+
+/** Pins one row's relation lines, or clears the pin with `null`. */
+export function setIssuePinned(
+  state: BoardViewState,
+  number: number | null
+): BoardViewState {
+  if (state.issuePinned === number) return state
+  return { ...state, issuePinned: number }
 }
 
 /**

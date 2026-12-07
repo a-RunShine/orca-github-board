@@ -165,6 +165,35 @@ test('board.setUiState writes the UI keys the panel restores on mount', async ()
   assert.equal(storage['view.focusPr'], 202)
 })
 
+test('board.setUiState writes the issue relation-line toggle and pinned row', async () => {
+  const host = hostWithoutWorkspace()
+  const worker = await mountWorker(main, { host })
+
+  await worker.request('board.setUiState', { issueLines: true, issuePinned: 8 })
+
+  const storage = host.data().storage
+  assert.equal(storage['view.issueLines'], true)
+  assert.equal(storage['view.issuePinned'], 8)
+
+  // `null` clears the pin so the next board opens with no pinned row.
+  await worker.request('board.setUiState', { issuePinned: null, issueLines: false })
+  const cleared = host.data().storage
+  assert.equal(cleared['view.issuePinned'], null)
+  assert.equal(cleared['view.issueLines'], false)
+})
+
+test('board.setUiState writes the dependency rail toggle', async () => {
+  const host = hostWithoutWorkspace()
+  const worker = await mountWorker(main, { host })
+
+  await worker.request('board.setUiState', { issueRail: true })
+
+  assert.equal(host.data().storage['view.issueRail'], true)
+
+  await worker.request('board.setUiState', { issueRail: false })
+  assert.equal(host.data().storage['view.issueRail'], false)
+})
+
 test('board.setUiState accepts the execution-order issue layout', async () => {
   const host = hostWithoutWorkspace()
   const worker = await mountWorker(main, { host })

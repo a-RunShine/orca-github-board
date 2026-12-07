@@ -28,6 +28,12 @@ declare module 'orca' {
         issueLayout?: 'tree' | 'focus' | 'order'
         prLayout?: 'tree' | 'focus'
         focus?: { issue?: number; pr?: number }
+        /** Wide Issue tree: draw the active row's blocking edges. */
+        issueLines?: boolean
+        /** Wide Issue tree: draw every blocking edge in the right-hand rail. */
+        issueRail?: boolean
+        /** The row whose lines stay visible while scrolling; `null` clears it. */
+        issuePinned?: number | null
       }
       output: { ok: true }
     }
