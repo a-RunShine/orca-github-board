@@ -10,11 +10,15 @@ import {
   loadStoredLayouts,
   loadStoredViewState,
   saveActiveView,
+  saveIssueLines,
+  saveIssuePinned,
   saveLayout,
+  setIssueLines,
+  setIssuePinned,
   switchLayout,
   switchView,
   VIEW_STORAGE_KEYS,
-  type LayoutStorage
+  type ViewStateStorage
 } from '../src/ui/view-state.ts'
 
 const REPO = { owner: 'acme', name: 'widgets', url: 'https://github.com/acme/widgets' }
@@ -91,7 +95,7 @@ function sampleModel(overrides: Partial<BoardModel> = {}): BoardModel {
   }
 }
 
-function fakeStorage(initial: Record<string, unknown> = {}): LayoutStorage & {
+function fakeStorage(initial: Record<string, unknown> = {}): ViewStateStorage & {
   data: Record<string, unknown>
   writes: string[]
 } {
@@ -103,7 +107,7 @@ function fakeStorage(initial: Record<string, unknown> = {}): LayoutStorage & {
     async get(key: string) {
       return data[key] ?? null
     },
-    async set(key: string, value: string | number) {
+    async set(key: string, value: string | number | boolean | null) {
       data[key] = value
       writes.push(key)
     }
@@ -349,4 +353,81 @@ test('saving the active view writes its own key', async () => {
 
   assert.deepEqual(storage.writes, ['view.active'])
   assert.equal(storage.data['view.active'], 'issue')
+})
+
+// --- Issue relation lines (B): wide toggle and pinned row ---
+
+test('relation lines start off with no pinned row', () => {
+  const state = initialState(sampleModel())
+
+  assert.equal(state.issueLines, false)
+  assert.equal(state.issuePinned, null)
+})
+
+test('the lines toggle and the pinned row are restored from their own keys', async () => {
+  const storage = fakeStorage({
+    'view.issueLines': true,
+    'view.issuePinned': 8
+  })
+
+  const stored = await loadStoredViewState(storage)
+
+  assert.equal(stored.issueLines, true)
+  assert.equal(stored.issuePinned, 8)
+})
+
+test('a non-boolean lines flag and a non-positive pin fall back to off', async () => {
+  const storage = fakeStorage({
+    'view.issueLines': 'yes',
+    'view.issuePinned': -3
+  })
+
+  const stored = await loadStoredViewState(storage)
+
+  assert.equal(stored.issueLines, false)
+  assert.equal(stored.issuePinned, null)
+})
+
+test('saving the lines toggle and the pin writes one key each, clearing with null', async () => {
+  const storage = fakeStorage()
+
+  await saveIssueLines(storage, true)
+  await saveIssuePinned(storage, 8)
+  assert.deepEqual(storage.writes, ['view.issueLines', 'view.issuePinned'])
+  assert.equal(storage.data['view.issueLines'], true)
+  assert.equal(storage.data['view.issuePinned'], 8)
+
+  await saveIssuePinned(storage, null)
+  assert.equal(storage.data['view.issuePinned'], null)
+})
+
+test('setIssueLines toggles only the lines flag', () => {
+  const start = initialState(sampleModel())
+
+  const next = setIssueLines(start, true)
+
+  assert.equal(next.issueLines, true)
+  assert.equal(next.issuePinned, start.issuePinned)
+  assert.equal(next.view, start.view)
+  assert.deepEqual(next.layouts, start.layouts)
+  assert.equal(setIssueLines(next, true), next)
+})
+
+test('setIssuePinned pins one row and null clears it', () => {
+  const start = initialState(sampleModel())
+
+  const pinned = setIssuePinned(start, 2)
+  assert.equal(pinned.issuePinned, 2)
+  assert.equal(pinned.issueLines, start.issueLines)
+  assert.equal(setIssuePinned(pinned, null).issuePinned, null)
+})
+
+test('turning relation lines off clears the pinned row', () => {
+  const on = setIssueLines(initialState(sampleModel()), true)
+  const pinned = setIssuePinned(on, 2)
+
+  const off = setIssueLines(pinned, false)
+
+  assert.equal(off.issueLines, false)
+  assert.equal(off.issuePinned, null)
 })
