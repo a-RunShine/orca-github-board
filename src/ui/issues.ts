@@ -4,7 +4,6 @@ import type { BoardSurface } from './board.ts'
 export type IssueViewOptions = {
   surface: BoardSurface
   showClosed: boolean
-  onToggleClosed: (includeClosed: boolean) => void
   signal?: AbortSignal
 }
 
@@ -38,7 +37,6 @@ export function renderIssueView(model: BoardModel, options: IssueViewOptions): H
         : `共 ${model.issues.length} 个 issue`
     )
   )
-  toolbar.append(closedToggle(model, options))
   view.append(toolbar)
 
   const tree = element('div', 'ghb-tree')
@@ -97,18 +95,6 @@ export function renderIssueView(model: BoardModel, options: IssueViewOptions): H
   queueMicrotask(narrow)
 
   return view
-}
-
-function closedToggle(model: BoardModel, options: IssueViewOptions): HTMLElement {
-  const label = element('label', 'ghb-toggle')
-  label.title = '显示已关闭的 issue（会重新向 GitHub 取数）'
-  const input = element('input', 'ghb-toggle-input') as HTMLInputElement
-  input.type = 'checkbox'
-  input.checked = options.showClosed
-  input.setAttribute('aria-label', '显示已关闭的 issue')
-  input.addEventListener('change', () => options.onToggleClosed(input.checked))
-  label.append(input, document.createTextNode('显示已关闭'))
-  return label
 }
 
 function renderGroup(
