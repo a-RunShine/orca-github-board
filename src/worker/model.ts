@@ -74,6 +74,8 @@ export type BoardModel = {
   counts: { openIssues: number; openPrs: number; hiddenIssues: number; hiddenPrs: number }
   empty: boolean
   demo: boolean
+  /** Set when this model is the last good data after a failed refresh. */
+  lastError?: { code: BoardErrorCode; message: string }
 }
 
 export type BoardErrorCode =
