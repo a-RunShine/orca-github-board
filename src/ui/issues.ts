@@ -5,6 +5,8 @@ export type IssueViewOptions = {
   surface: BoardSurface
   showClosed: boolean
   signal?: AbortSignal
+  /** Called by a row's 聚焦 button; the board switches to the focus layout. */
+  onFocus?: (number: number) => void
 }
 
 const SVG_NS = 'http://www.w3.org/2000/svg'
@@ -45,12 +47,12 @@ export function renderIssueView(model: BoardModel, options: IssueViewOptions): H
   const byNumber = new Map(model.issues.map((issue) => [issue.number, issue]))
   const grouped = new Set<number>()
   for (const group of model.issueGroups) {
-    content.append(renderGroup(group, byNumber, model, grouped))
+    content.append(renderGroup(group, byNumber, model, grouped, options))
   }
 
   const leftovers = model.issues.filter((issue) => !grouped.has(issue.number))
   if (leftovers.length > 0) {
-    content.append(renderLeftovers(leftovers, byNumber, model, grouped))
+    content.append(renderLeftovers(leftovers, byNumber, model, grouped, options))
   }
 
   if (model.issues.length === 0) {
@@ -101,7 +103,8 @@ function renderGroup(
   group: IssueGroup,
   byNumber: Map<number, IssueNode>,
   model: BoardModel,
-  grouped: Set<number>
+  grouped: Set<number>,
+  options: IssueViewOptions
 ): HTMLElement {
   const section = element('section', 'ghb-issue-group')
   section.dataset.kind = group.kind
@@ -113,7 +116,7 @@ function renderGroup(
 
   if (rootIssue) {
     head.classList.add('ghb-issue-row', 'ghb-group-root')
-    fillIssueRow(head, rootIssue, 0, model)
+    fillIssueRow(head, rootIssue, 0, model, options)
     rowNumbers = group.issueNumbers.filter((number) => number !== rootIssue.number)
   } else {
     head.append(
@@ -129,7 +132,7 @@ function renderGroup(
     const issue = byNumber.get(number)
     if (!issue) continue
     const row = element('div', 'ghb-issue-row')
-    fillIssueRow(row, issue, depthOf(issue, byNumber), model)
+    fillIssueRow(row, issue, depthOf(issue, byNumber), model, options)
     rows.append(row)
   }
   if (rows.childElementCount > 0) section.append(rows)
@@ -141,7 +144,8 @@ function renderLeftovers(
   issues: IssueNode[],
   byNumber: Map<number, IssueNode>,
   model: BoardModel,
-  grouped: Set<number>
+  grouped: Set<number>,
+  options: IssueViewOptions
 ): HTMLElement {
   const section = element('section', 'ghb-issue-group')
   section.dataset.kind = 'orphan'
@@ -155,7 +159,7 @@ function renderLeftovers(
   const rows = element('div', 'ghb-issue-group-rows')
   for (const issue of issues) {
     const row = element('div', 'ghb-issue-row')
-    fillIssueRow(row, issue, depthOf(issue, byNumber), model)
+    fillIssueRow(row, issue, depthOf(issue, byNumber), model, options)
     rows.append(row)
     grouped.add(issue.number)
   }
@@ -186,7 +190,8 @@ function fillIssueRow(
   row: HTMLElement,
   issue: IssueNode,
   depth: number,
-  model: BoardModel
+  model: BoardModel,
+  options: IssueViewOptions
 ): void {
   row.dataset.issue = String(issue.number)
   row.style.setProperty('--depth', String(depth))
@@ -257,6 +262,20 @@ function fillIssueRow(
     tail.append(chip)
   }
   if (tail.childElementCount > 0) row.append(tail)
+
+  if (options.onFocus) {
+    const focusButton = element('button', 'ghb-focus-btn', '聚焦')
+    focusButton.type = 'button'
+    focusButton.title = `在聚焦布局中查看 #${issue.number}`
+    focusButton.addEventListener('click', (event) => {
+      event.stopPropagation()
+      options.onFocus?.(issue.number)
+    })
+    focusButton.addEventListener('keydown', (event) => {
+      event.stopPropagation()
+    })
+    row.append(focusButton)
+  }
 }
 
 function labelChip(name: string, color: string): HTMLElement {
