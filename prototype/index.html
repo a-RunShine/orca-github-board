@@ -1,0 +1,1689 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Orca GitHub 关系看板 · UI 原型</title>
+<!--
+  原型说明（一次性代码，不是产品实现）：
+  三个关系呈现变体，切换 ?variant=A|B|C；容器 ?container=editor|sidebar；类型 ?type=all|issue|pr。
+  单文件、无构建、无外网依赖，数据全部为合成的「示例数据」。
+-->
+<style>
+:root{
+  --bg:#f2f1ed;
+  --rail:#f6f5f2;
+  --sidebar:#f7f6f3;
+  --panel:#faf9f6;
+  --surface:#ffffff;
+  --border:#e5e3de;
+  --border2:#d7d4cd;
+  --text:#25241f;
+  --muted:#6f6c64;
+  --faint:#9b988f;
+  --accent:#3c6b93;
+  --accent-soft:#e8eef4;
+  --amber:#8a5a12;
+  --amber-bg:#fbf1dd;
+  --amber-bd:#e8cf9f;
+  --green:#3f7f5a;
+  --purple:#7a5fa8;
+  --red:#b4573a;
+  --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,monospace;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{
+  font:13px/1.45 -apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Helvetica Neue",Arial,sans-serif;
+  color:var(--text);background:var(--bg);overflow:hidden;
+  -webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;
+}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+input{font:inherit}
+svg{display:block}
+::-webkit-scrollbar{width:10px;height:10px}
+::-webkit-scrollbar-thumb{background:#d9d6cf;border:3px solid transparent;background-clip:padding-box;border-radius:9px}
+::-webkit-scrollbar-thumb:hover{background:#c7c3bb;border:3px solid transparent;background-clip:padding-box}
+::-webkit-scrollbar-track{background:transparent}
+
+/* ---------- 外壳 ---------- */
+.app{display:flex;flex-direction:column;height:calc(100vh - 58px);min-width:0;background:var(--bg)}
+.app-body{display:flex;flex:1;min-height:0;min-width:0}
+.rail{width:48px;flex:0 0 48px;border-right:1px solid var(--border);background:var(--rail);
+  display:flex;flex-direction:column;align-items:center;gap:3px;padding:9px 0 8px}
+.rail .logo{width:28px;height:28px;border-radius:7px;background:#22211d;color:#f4efe2;
+  display:grid;place-items:center;font-weight:700;font-size:13px;margin-bottom:7px}
+.rail .rbtn{width:32px;height:30px;border-radius:7px;display:grid;place-items:center;color:#8d8a82}
+.rail .rbtn:hover{background:#eceae4;color:#4c4941}
+.rail .rbtn.active{background:#e9e7e0;color:#2f2e28}
+.rail .spacer{flex:1}
+.rail .avatar-s{width:24px;height:24px;border-radius:50%;background:#c9d3dd;color:#33475c;
+  display:grid;place-items:center;font-size:10px;font-weight:600}
+
+.sidebar{width:230px;flex:0 0 230px;border-right:1px solid var(--border);background:var(--sidebar);
+  display:flex;flex-direction:column;padding:9px 8px;min-height:0;overflow:hidden}
+.sb-search{display:flex;align-items:center;gap:6px;height:29px;padding:0 8px;border:1px solid var(--border);
+  border-radius:6px;background:#fff;color:var(--faint);font-size:12px;margin-bottom:10px}
+.sb-section{font-size:10.5px;font-weight:600;letter-spacing:.04em;color:var(--faint);
+  padding:8px 8px 4px;display:flex;align-items:center;justify-content:space-between}
+.sb-section .mini{display:flex;gap:5px;color:var(--faint)}
+.sb-item{display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:6px;
+  font-size:12.5px;color:#4a4842;cursor:pointer;min-width:0}
+.sb-item:hover{background:#efede8}
+.sb-item.active{background:#e9e7e0;color:var(--text);font-weight:500}
+.sb-item .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sb-item .sub{font-size:10.5px;color:var(--faint);font-weight:400}
+.sb-repo{display:flex;flex-direction:column;gap:1px;padding:7px 8px;border-radius:7px;
+  background:#efede7;border:1px solid #e6e3dc;margin-bottom:4px}
+.sb-repo .top{display:flex;align-items:center;gap:7px;font-size:12.5px;font-weight:600}
+.sb-repo .branch{font-size:10.5px;color:var(--faint);display:flex;align-items:center;gap:5px;padding-left:21px}
+.sb-repo .branch b{font-weight:500;color:var(--muted);font-family:var(--mono);font-size:10px}
+.sb-file{display:flex;align-items:center;gap:7px;padding:5px 8px;border-radius:6px;font-size:12px;color:#56534b}
+.sb-file:hover{background:#efede8}
+.sb-file.active{background:#e9e7e0;color:var(--text)}
+.sb-foot{margin-top:auto;padding:8px;font-size:10.5px;color:var(--faint);border-top:1px solid var(--border);line-height:1.5}
+
+.main{flex:1;min-width:0;display:flex;flex-direction:column;min-height:0}
+.tabbar{height:40px;flex:0 0 40px;display:flex;align-items:center;gap:2px;
+  padding:0 8px 0 6px;background:#f1f0ec;border-bottom:1px solid var(--border);
+  position:relative;z-index:20}
+.tab{height:30px;display:flex;align-items:center;gap:7px;padding:0 8px 0 10px;border-radius:6px;
+  font-size:12.5px;color:#54514a;max-width:300px;cursor:default}
+.tab.active{background:var(--surface);box-shadow:0 0 0 1px var(--border);color:var(--text)}
+.tab .tname{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tab .tclose{width:16px;height:16px;border-radius:4px;display:grid;place-items:center;color:var(--faint);font-size:14px;line-height:1}
+.tab .tclose:hover{background:#eeebe5}
+.tab-plus{width:26px;height:26px;border-radius:6px;display:grid;place-items:center;
+  color:#6d6a62;margin-left:2px;position:relative}
+.tab-plus:hover{background:#e6e3dc}
+.tabbar .grow{flex:1}
+.tbar-icon{width:26px;height:26px;border-radius:6px;display:grid;place-items:center;color:#77746c;position:relative}
+.tbar-icon:hover{background:#e6e3dc;color:#3a3832}
+.tbar-icon.on{background:#e5e2db;color:#2d2c26}
+.tbar-sep{width:1px;height:16px;background:#dcd9d2;margin:0 4px}
+
+/* 候选入口标注 */
+.entry-spot::before{content:"";position:absolute;inset:-2px;border:1.5px dashed #d9a441;
+  border-radius:8px;pointer-events:none;opacity:.9}
+.entry-spot::after{content:attr(data-entry);position:absolute;left:calc(100% + 5px);top:50%;
+  transform:translateY(-50%);background:var(--amber-bg);color:var(--amber);border:1px solid var(--amber-bd);
+  font-size:9px;line-height:1;padding:3px 5px;border-radius:99px;white-space:nowrap;z-index:40;
+  box-shadow:0 1px 2px rgba(0,0,0,.07);font-weight:600}
+#entryPanel::after{left:auto;right:calc(100% + 5px)}
+.app.no-entry .entry-spot::before,.app.no-entry .entry-spot::after{display:none}
+
+.editorwrap{flex:1;display:flex;min-height:0;position:relative}
+.editor{flex:1;min-width:0;display:flex;flex-direction:column;background:var(--surface);min-height:0}
+.editor-body{flex:1;min-height:0;position:relative;overflow:hidden}
+.sidepanel{width:342px;flex:0 0 342px;display:flex;flex-direction:column;min-height:0;
+  background:var(--panel);border-left:1px solid var(--border);position:relative}
+.app.narrow .sidepanel{width:380px;flex-basis:380px}
+
+/* ---------- 原型切换条（底部固定） ---------- */
+.dock{position:fixed;left:0;right:0;bottom:0;height:58px;background:#e9e7e1;border-top:1px solid #d9d6cf;
+  display:flex;align-items:center;justify-content:center;gap:14px;z-index:100}
+.dock .hint{font-size:10.5px;color:#8b887f;letter-spacing:.02em}
+.proto-bar{display:flex;align-items:center;gap:12px;height:42px;padding:0 10px 0 6px;border-radius:11px;
+  background:#23221e;color:#f1efe9;box-shadow:0 6px 20px rgba(0,0,0,.22),0 1px 0 rgba(255,255,255,.06) inset;
+  font-size:12px;user-select:none;max-width:calc(100vw - 32px)}
+.pb-arrow{width:28px;height:28px;border-radius:7px;display:grid;place-items:center;color:#cfccc3;font-size:16px}
+.pb-arrow:hover{background:#37352f;color:#fff}
+.pb-label{display:flex;align-items:baseline;gap:8px;min-width:172px;padding-right:2px}
+.pb-label b{font-size:13px;color:#fff;font-weight:700}
+.pb-label span{font-size:11.5px;color:#b9b5ab;white-space:nowrap}
+.pb-sep{width:1px;height:22px;background:#3d3b35}
+.pb-group{display:flex;align-items:center;gap:7px}
+.pb-group>label{font-size:10.5px;color:#9b978d;letter-spacing:.02em}
+.seg{display:flex;background:#191814;border:1px solid #3a3831;border-radius:7px;padding:2px;gap:2px}
+.seg button{padding:3px 8px;border-radius:5px;font-size:11px;color:#a9a59b;white-space:nowrap}
+.seg button:hover{color:#e7e4dc}
+.seg button.on{background:#45423a;color:#fff;box-shadow:0 1px 1px rgba(0,0,0,.25)}
+.pb-check{display:flex;align-items:center;gap:5px;font-size:11px;color:#b9b5ab;cursor:pointer;white-space:nowrap}
+.pb-check input{accent-color:#8b8779;width:12px;height:12px;margin:0}
+.pb-key{font-size:10px;color:#7d7970;border:1px solid #3d3b35;border-radius:4px;padding:1px 4px;font-family:var(--mono)}
+
+/* ---------- 通用小组件 ---------- */
+.avatar{width:16px;height:16px;border-radius:50%;display:inline-grid;place-items:center;
+  font-size:9px;font-weight:600;flex:0 0 auto;color:#fff}
+.lbl{display:inline-flex;align-items:center;height:17px;padding:0 6px;border-radius:99px;
+  font-size:10px;line-height:1;white-space:nowrap;border:1px solid transparent;font-weight:500}
+.lbl-data{background:#eaf0f6;color:#3b6087;border-color:#dbe6f0}
+.lbl-ui{background:#f0ecf7;color:#6a538f;border-color:#e4dcf1}
+.lbl-perf{background:#fbf1dd;color:#8a5a12;border-color:#eeddba}
+.lbl-design{background:#eef0ea;color:#5c6b4d;border-color:#e0e5d8}
+.lbl-epic{background:#22211d;color:#f3f0e8;border-color:#22211d}
+.lbl-graphql,.lbl-filter,.lbl-layout{background:#f1f0ec;color:#5d5a52;border-color:#e4e1da}
+.state{display:inline-flex;align-items:center;gap:4px;height:18px;padding:0 6px;border-radius:99px;
+  font-size:10px;font-weight:500;white-space:nowrap;border:1px solid transparent}
+.st-todo{background:#f1f0ec;color:#6f6c64;border-color:#e3e0d9}
+.st-progress{background:#eaf1f7;color:#35648c;border-color:#d9e6f1}
+.st-review{background:#fbf1dd;color:#8a5a12;border-color:#eeddba}
+.st-done{background:#e9f2ec;color:#3a7351;border-color:#d7e8dd}
+.st-merged{background:#f0ecf7;color:#6a538f;border-color:#e3daf0}
+.st-open{background:#e9f2ec;color:#2f6e49;border-color:#d3e6da}
+.st-draft{background:#f1f0ec;color:#6f6c64;border-color:#e3e0d9}
+.sdot{width:6px;height:6px;border-radius:50%;flex:0 0 auto}
+.ico{flex:0 0 auto;color:var(--muted)}
+.ico-issue{color:#3f7f5a}
+.ico-pr{color:var(--purple)}
+.ico-epic{color:#8a5a12}
+.meta{color:var(--faint);font-size:10.5px}
+.sample-chip{display:inline-flex;align-items:center;gap:4px;height:18px;padding:0 6px;border-radius:99px;
+  background:var(--amber-bg);border:1px solid var(--amber-bd);color:var(--amber);font-size:9.5px;font-weight:600}
+.linkbtn{color:var(--accent);font-size:11.5px}
+.linkbtn:hover{text-decoration:underline}
+
+/* ---------- 看板通用 ---------- */
+.board{position:absolute;inset:0;display:flex;flex-direction:column;background:#faf9f6;min-height:0}
+.board-head{flex:0 0 auto;display:flex;align-items:center;gap:9px;padding:9px 14px;
+  border-bottom:1px solid var(--border);background:#faf9f6;min-height:44px}
+.board-title{font-size:13.5px;font-weight:650;letter-spacing:-.01em}
+.board-sub{font-size:11px;color:var(--faint);display:flex;align-items:center;gap:5px}
+.board-head .grow{flex:1}
+.board-tool{display:flex;align-items:center;gap:10px;font-size:11px;color:var(--muted)}
+.toggle{display:flex;align-items:center;gap:6px;cursor:pointer;white-space:nowrap;user-select:none}
+.app.narrow .toggle .tw{display:none}
+.toggle input{appearance:none;width:24px;height:14px;border-radius:99px;background:#d8d5ce;position:relative;cursor:pointer;transition:background .15s;margin:0}
+.toggle input::after{content:"";position:absolute;width:10px;height:10px;border-radius:50%;background:#fff;top:2px;left:2px;transition:left .15s;box-shadow:0 1px 1px rgba(0,0,0,.2)}
+.toggle input:checked{background:#5f7d6c}
+.toggle input:checked::after{left:12px}
+.board-body{flex:1;min-height:0;position:relative;overflow:hidden}
+.kempty{padding:14px 8px;border:1px dashed #e2dfd8;border-radius:6px;text-align:center;font-size:10.5px;color:#b3afa6}
+.proto-toast{position:fixed;left:50%;top:16px;transform:translate(-50%,-8px);background:#23221e;color:#f1efe9;
+  font-size:11.5px;padding:7px 12px;border-radius:8px;opacity:0;pointer-events:none;
+  transition:opacity .16s,transform .16s;z-index:200;box-shadow:0 4px 16px rgba(0,0,0,.2)}
+.proto-toast.show{opacity:1;transform:translate(-50%,0)}
+.board-foot{flex:0 0 auto;display:flex;align-items:center;gap:10px;padding:5px 14px;border-top:1px solid var(--border);
+  font-size:10.5px;color:var(--faint);background:#f7f5f1}
+
+/* 关系线 */
+.rel-layer{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:8;overflow:visible}
+.rel-path{fill:none;stroke-width:1.35;stroke-linecap:round;opacity:.34;transition:opacity .12s,stroke-width .12s}
+.rel-path.hot{opacity:.95;stroke-width:2}
+.rel-path.dim{opacity:.06}
+.rel-path.parent{stroke:#8a93a0}
+.rel-path.blocks{stroke:var(--red)}
+.rel-path.closes{stroke:#7a5fa8}
+.rel-path.stack{stroke:#7a5fa8;stroke-dasharray:5 3}
+.rel-path.duplicate{stroke:#b07d2a;stroke-dasharray:4 3}
+.rel-path.relate{stroke:#9b988f;stroke-dasharray:1.5 3.5}
+
+/* ---------- A 看板 ---------- */
+.kanban{position:absolute;inset:0;display:flex;gap:10px;padding:12px 14px 10px;overflow-x:auto;overflow-y:hidden}
+.kcol{flex:1 1 0;min-width:186px;display:flex;flex-direction:column;min-height:0;position:relative;z-index:7}
+.app.narrow .kcol{flex:0 0 212px}
+.kcol-head{display:flex;align-items:center;gap:6px;padding:2px 4px 8px;font-size:11.5px;font-weight:600;color:#4c4a43;flex:0 0 auto}
+.kcol-head .cnt{font-weight:500;font-size:10.5px;color:var(--faint);background:#efede7;border-radius:99px;padding:0 6px;height:17px;display:inline-flex;align-items:center}
+.kcol-head .add{margin-left:auto;color:var(--faint);width:18px;height:18px;border-radius:4px;display:grid;place-items:center;font-size:14px}
+.kcol-head .add:hover{background:#eeebe5;color:var(--muted)}
+.kcol-cards{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:7px;padding:1px 2px 24px}
+.card{background:#fff;border:1px solid var(--border);border-radius:7px;padding:7px 9px 6px;
+  cursor:pointer;position:relative;transition:border-color .12s,box-shadow .12s;box-shadow:0 1px 0 rgba(0,0,0,.015)}
+.card:hover{border-color:#c6c2b9;box-shadow:0 2px 6px rgba(0,0,0,.055)}
+.card.sel{border-color:#93aec6;box-shadow:0 0 0 2px rgba(60,107,147,.14),0 2px 8px rgba(0,0,0,.06)}
+.card-flash{animation:flash .5s ease}
+@keyframes flash{0%{background:#fdf4e3}100%{background:#fff}}
+.card-top{display:flex;align-items:center;gap:5px;font-size:10.5px;color:var(--faint);min-height:16px}
+.card-top .num{font-weight:600;color:var(--muted);font-family:var(--mono);font-size:10.5px}
+.card-top .right{margin-left:auto;display:flex;align-items:center;gap:5px}
+.card-title{font-size:12.5px;line-height:1.36;margin:4px 0 6px;color:#2b2a24;
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.card-labels{display:flex;gap:3px;flex-wrap:wrap;margin-bottom:6px}
+.card-foot{display:flex;align-items:center;gap:7px;font-size:10px;color:var(--faint);min-height:18px}
+.card-foot .fitem{display:inline-flex;align-items:center;gap:3px}
+.card-foot .spacer{flex:1}
+.mini-av{width:17px;height:17px;border-radius:50%;display:grid;place-items:center;font-size:9px;
+  color:#fff;font-weight:600;flex:0 0 auto}
+.subprog{display:inline-flex;align-items:center;gap:4px}
+.subprog .track{width:26px;height:3px;border-radius:2px;background:#e7e4dd;overflow:hidden}
+.subprog .fill{height:100%;background:#6f8f7a;border-radius:2px}
+.blk{display:inline-flex;align-items:center;gap:3px;color:#a05238}
+.blk.zero{color:#b9b5ac}
+.stack-chip{display:inline-flex;align-items:center;gap:3px;color:#7a5fa8;font-size:9.5px}
+
+/* 关系抽屉 */
+.drawer{position:absolute;top:0;right:0;bottom:0;width:min(324px,100%);background:#fff;
+  border-left:1px solid var(--border);box-shadow:-8px 0 24px rgba(0,0,0,.07);
+  display:flex;flex-direction:column;z-index:30}
+.app.narrow .drawer{width:100%;border-left:0}
+.drawer-head{flex:0 0 auto;padding:9px 11px;border-bottom:1px solid var(--border);background:#faf9f6}
+.drawer-back{display:flex;align-items:center;gap:4px;font-size:10.5px;color:var(--muted);margin-bottom:6px}
+.drawer-back:hover{color:var(--text)}
+.drawer-title{display:flex;align-items:flex-start;gap:6px;font-size:12.5px;font-weight:600;line-height:1.4}
+.drawer-meta{display:flex;align-items:center;gap:6px;margin-top:6px;flex-wrap:wrap}
+.drawer-body{flex:1;overflow-y:auto;padding:6px 0 20px}
+.dr-group{padding:6px 11px 4px}
+.dr-group h4{margin:0 0 5px;font-size:10px;font-weight:600;letter-spacing:.05em;color:var(--faint);
+  text-transform:uppercase;display:flex;align-items:center;gap:5px}
+.dr-group h4 .n{background:#f0eee9;border-radius:99px;padding:0 5px;font-size:9px;color:var(--muted);letter-spacing:0}
+.dr-row{display:flex;align-items:flex-start;gap:7px;padding:5px 6px;border-radius:5px;cursor:pointer;font-size:11.5px;line-height:1.35}
+.dr-row:hover{background:#f5f3ee}
+.dr-row .num{font-family:var(--mono);font-size:10px;color:var(--faint);padding-top:1px;flex:0 0 auto}
+.dr-row .tt{flex:1;min-width:0;color:#3b3932}
+.dr-row .st{flex:0 0 auto;transform:scale(.92);transform-origin:right center}
+.dr-empty{padding:4px 12px;font-size:11px;color:var(--faint)}
+.dr-note{font-size:10px;color:var(--faint);line-height:1.5;padding:10px 12px;border-top:1px solid #f0eee9}
+
+/* ---------- B 聚焦 ---------- */
+.focus{position:absolute;inset:0;display:flex;flex-direction:column;background:#faf9f6;min-height:0}
+.crumbs{flex:0 0 auto;display:flex;align-items:center;gap:5px;padding:8px 14px;border-bottom:1px solid var(--border);
+  font-size:11px;color:var(--muted);overflow-x:auto;white-space:nowrap;min-height:38px}
+.crumb{display:inline-flex;align-items:center;gap:5px;padding:2px 6px;border-radius:5px;color:#5b5850}
+.crumb:hover{background:#eeebe5;color:var(--text)}
+.crumb.here{background:#e8eef4;color:#2f5a7d;font-weight:600}
+.crumb-sep{color:#c0bcb3;font-size:10px}
+.crumbs .reset{margin-left:auto;color:var(--faint);font-size:10.5px}
+.crumbs .reset:hover{color:var(--muted)}
+.focus-main{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) minmax(250px,1.12fr) minmax(0,1fr);
+  gap:18px;padding:18px 20px;overflow:auto;align-items:center}
+.app.narrow .focus-main{grid-template-columns:1fr;gap:12px;padding:10px 10px 14px;align-items:stretch}
+.fcol{display:flex;flex-direction:column;gap:7px;min-width:0}
+.fcol-head{font-size:10px;letter-spacing:.06em;font-weight:600;color:var(--faint);text-transform:uppercase;
+  display:flex;align-items:center;gap:6px;padding:0 2px}
+.fcol-head .n{background:#efede7;border-radius:99px;padding:0 5px;font-size:9px;color:var(--muted);letter-spacing:0}
+.fcol-list{display:flex;flex-direction:column;gap:7px}
+.fcol-empty{font-size:11px;color:#b3afa6;padding:8px 2px;border:1px dashed #e0ddd6;border-radius:7px;text-align:center}
+.node{background:#fff;border:1px solid var(--border);border-radius:7px;padding:7px 9px;cursor:pointer;
+  transition:border-color .12s,box-shadow .12s;position:relative}
+.node:hover{border-color:#b9c7d5;box-shadow:0 2px 7px rgba(0,0,0,.06)}
+.node .tag{display:inline-flex;align-items:center;gap:3px;font-size:9.5px;color:#8a8780;margin-bottom:3px}
+.node .nt{font-size:12px;line-height:1.35;color:#2c2b25;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.node .nm{display:flex;align-items:center;gap:6px;margin-top:5px;font-size:10px;color:var(--faint)}
+.node .nm .num{font-family:var(--mono);font-size:10px;color:var(--faint)}
+.node.focus-card{padding:13px 14px;border-color:#9db6cb;box-shadow:0 4px 16px rgba(36,58,78,.1);cursor:default;background:#fff}
+.node.focus-card:hover{box-shadow:0 4px 16px rgba(36,58,78,.1);border-color:#9db6cb}
+.focus-card .ftag{display:flex;align-items:center;gap:6px;font-size:10px;color:var(--faint);margin-bottom:6px}
+.focus-card .fnum{font-family:var(--mono);font-size:11px;font-weight:600;color:#4a6c88;background:#eaf0f5;
+  border-radius:5px;padding:2px 6px}
+.focus-card h2{font-size:15px;line-height:1.4;margin:0 0 7px;font-weight:650;letter-spacing:-.01em}
+.focus-card .sum{font-size:11.5px;line-height:1.6;color:#5d5a52;margin-bottom:9px}
+.focus-card .fmeta{display:flex;align-items:center;gap:9px;flex-wrap:wrap;font-size:10.5px;color:var(--faint);
+  padding-top:8px;border-top:1px solid #f1efea}
+.focus-card .fmeta .mi{display:inline-flex;align-items:center;gap:4px}
+.focus-card .flabels{display:flex;gap:4px;flex-wrap:wrap;margin-bottom:8px}
+.app.narrow .focus-main .fcol[data-side="up"]{order:1}
+.app.narrow .focus-main .fcol[data-side="center"]{order:2}
+.app.narrow .focus-main .fcol[data-side="down"]{order:3}
+.app.narrow .fcol-list{flex-direction:column}
+.minimap{flex:0 0 106px;border-top:1px solid var(--border);background:#f4f2ed;display:flex;align-items:center;
+  gap:12px;padding:6px 12px;min-height:0}
+.minimap .lab{font-size:10px;color:var(--faint);width:66px;line-height:1.5;flex:0 0 auto}
+.minimap .lab b{display:block;color:var(--muted);font-size:10.5px;font-weight:600}
+.minimap svg{flex:1;height:92px;min-width:0}
+.mm-edge{stroke:#cbc8c0;stroke-width:1;fill:none;pointer-events:none}
+.mm-node{cursor:pointer;pointer-events:bounding-box}
+.mm-node text{pointer-events:none}
+.mm-node circle{fill:#fff;stroke:#a9a59b;stroke-width:1.2}
+.mm-node.pr circle{stroke:#9a86b8}
+.mm-node text{font-size:5.6px;fill:#7d7a71;font-family:var(--mono)}
+.mm-node.focus circle{fill:#2b2a24;stroke:#2b2a24}
+.mm-node.focus text{fill:#fff}
+.mm-node.focus .ring{fill:none;stroke:#8aa6bd;stroke-width:1.4;opacity:.9}
+.mm-node:hover circle{stroke:#3c6b93;stroke-width:1.8}
+
+/* ---------- C 依赖树 ---------- */
+.tree-wrap{position:absolute;inset:0;overflow:auto;padding:12px 14px 26px;background:#faf9f6}
+.tree-content{position:relative;min-height:100%}
+.tree-layer{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:6;overflow:visible}
+.tgroup{background:#fff;border:1px solid var(--border);border-radius:8px;margin-bottom:12px;position:relative;z-index:5}
+.tgroup-head{display:flex;align-items:center;gap:8px;padding:9px 12px;background:#f7f5f1;
+  border-bottom:1px solid var(--border);border-radius:8px 8px 0 0;cursor:pointer;user-select:none}
+.tgroup-head:hover{background:#f3f1ec}
+.tgroup.open .tgroup-head{border-radius:8px 8px 0 0}
+.tgroup .chev{color:#8d8a82;transition:transform .12s;display:grid;place-items:center;width:16px;height:16px}
+.tgroup .chev.open{transform:rotate(90deg)}
+.tgroup-title{font-size:12.5px;font-weight:600}
+.tgroup-title .num{font-family:var(--mono);font-size:10.5px;color:var(--faint);font-weight:500;margin-right:5px}
+.tgroup-meta{font-size:10px;color:var(--faint);display:flex;align-items:center;gap:8px;margin-left:auto}
+.tgroup-meta .bar{width:64px;height:4px;background:#e7e4dd;border-radius:3px;overflow:hidden}
+.tgroup-meta .bar i{display:block;height:100%;background:#6f8f7a}
+.trows{position:relative;padding:2px 0 4px}
+.trow{display:flex;align-items:center;gap:7px;padding:6px 12px 6px calc(26px + var(--indent,0px));
+  border-bottom:1px solid #f3f1ec;font-size:12px;position:relative;cursor:default}
+.trow:last-child{border-bottom:0}
+.trow:hover{background:#f7f5f1}
+.trow.sel{background:#f0f4f8}
+.trow .chev{width:14px;height:14px;display:grid;place-items:center;color:#a5a198;flex:0 0 auto;margin-left:-4px}
+.trow .chev.open{transform:rotate(90deg)}
+.trow .chev.leaf{visibility:hidden}
+.trow .num{font-family:var(--mono);font-size:10px;color:var(--faint);flex:0 0 38px}
+.trow .tt{flex:1;min-width:60px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#3b3932}
+.trow .lbls{display:flex;gap:3px;flex:0 0 auto}
+.trow .st{flex:0 0 auto}
+.trow .av{flex:0 0 auto;display:flex}
+.trow .prs{display:flex;gap:3px;flex:0 0 auto;justify-content:flex-end;min-width:0}
+.trow .soft{font-size:9.5px;color:#a7863e;display:inline-flex;align-items:center;gap:3px;white-space:nowrap}
+.prchip{display:inline-flex;align-items:center;gap:3px;height:17px;padding:0 5px;border-radius:4px;
+  background:#f2eef8;border:1px solid #e2d8ef;color:#6a538f;font-size:9.5px;white-space:nowrap;font-family:var(--mono)}
+.prchip .st-dot{width:4px;height:4px;border-radius:50%;background:#7a5fa8}
+.prchip.merged{background:#f0ecf7;color:#6a538f}
+.prchip.closed{background:#f1f0ec;color:#8a8780;border-color:#e3e0d9}
+.app.narrow .trow .lbls{display:none}
+.app.narrow .trow .av{display:none}
+.app.narrow .trow{padding-right:8px}
+.tree-foot{padding:2px 4px 10px;font-size:10px;color:#a5a198;display:flex;align-items:center;gap:6px}
+
+/* 编辑器里的示例文档（窄容器时） */
+.doc{padding:22px 30px;max-width:640px;margin:0 auto;font-size:12.5px;line-height:1.75;color:#3d3b34}
+.doc .dt{font-size:17px;font-weight:650;margin:0 0 2px;letter-spacing:-.01em}
+.doc .dsub{font-size:10.5px;color:var(--faint);margin-bottom:16px;display:flex;align-items:center;gap:7px}
+.doc h3{font-size:12.5px;margin:18px 0 5px;color:#2c2b25}
+.doc p{margin:0 0 8px;color:#56534b}
+.doc ul{margin:0 0 8px;padding-left:17px;color:#56534b}
+.doc li{margin:2px 0}
+.doc code{font-family:var(--mono);font-size:11px;background:#f2f0eb;border-radius:4px;padding:1px 4px}
+.doc .dnote{font-size:10.5px;color:#a5a198;border-left:2px solid #e4e1da;padding-left:9px;margin-top:16px}
+
+/* 右侧栏（编辑器模式下的插件面板） */
+.panel{display:flex;flex-direction:column;height:100%;min-height:0}
+.panel-head{flex:0 0 auto;display:flex;align-items:center;gap:7px;padding:10px 12px;border-bottom:1px solid var(--border);background:#faf9f6}
+.panel-head .pt{font-size:12.5px;font-weight:650}
+.panel-head .grow{flex:1}
+.panel-head .ib{width:22px;height:22px;border-radius:5px;display:grid;place-items:center;color:var(--faint)}
+.panel-head .ib:hover{background:#efede7;color:var(--muted)}
+.panel-body{flex:1;overflow-y:auto;padding:10px 12px 18px}
+.p-sec{margin-bottom:13px}
+.p-sec h4{margin:0 0 6px;font-size:9.5px;letter-spacing:.07em;text-transform:uppercase;color:var(--faint);font-weight:650}
+.repo-row{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:600}
+.repo-row .sub{font-weight:400;color:var(--faint);font-size:10px}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.stat{background:#fff;border:1px solid var(--border);border-radius:6px;padding:6px 8px}
+.stat b{display:block;font-size:15px;font-weight:650;letter-spacing:-.02em}
+.stat span{font-size:9.5px;color:var(--faint)}
+.legend{display:flex;flex-direction:column;gap:5px}
+.lg-row{display:flex;align-items:center;gap:8px;font-size:10.5px;color:#57544c}
+.lg-line{width:30px;height:0;border-top-width:1.5px;border-top-style:solid;flex:0 0 auto}
+.lg-note{font-size:10px;color:var(--faint);line-height:1.6;margin-top:6px}
+.entry-list{display:flex;flex-direction:column;gap:5px}
+.entry-item{display:flex;gap:7px;padding:6px 7px;border:1px dashed #ddd9d0;border-radius:6px;font-size:10.5px;line-height:1.5;color:#57544c}
+.entry-item .k{font-family:var(--mono);font-size:9px;background:#f2f0eb;border-radius:3px;padding:0 4px;height:14px;display:inline-flex;align-items:center;flex:0 0 auto;margin-top:1px}
+.p-foot{font-size:9.5px;color:#b0aca3;line-height:1.6;border-top:1px solid #f0eee9;padding-top:9px}
+
+/* 状态栏（外壳底部，桌面感） */
+.statusbar{flex:0 0 24px;height:24px;display:flex;align-items:center;gap:12px;padding:0 10px;
+  border-top:1px solid var(--border);background:#f4f3ef;font-size:10px;color:#8b887f}
+.statusbar .grow{flex:1}
+.statusbar .sb-i{display:inline-flex;align-items:center;gap:4px}
+
+/* 窄容器下的降级 */
+.app.narrow .board-sub{display:none}
+.app.narrow .board-head{padding:8px 10px;gap:6px}
+.app.narrow .board-title{font-size:12.5px}
+.app.narrow .board-tool{font-size:10px}
+.app.narrow .kanban{padding:8px 8px 6px;gap:8px}
+.app.narrow .tree-wrap{padding:8px 8px 20px}
+.app.narrow .tgroup-meta{font-size:9.5px;gap:5px}
+.app.narrow .tgroup-meta .bar{display:none}
+.app.narrow .trow{gap:5px;padding-left:calc(22px + var(--indent,0px));padding-right:8px}
+.app.narrow .trow .num{flex-basis:34px}
+.app.narrow .focus-main{padding:10px 10px 14px}
+.app.narrow .minimap{padding:4px 8px;gap:8px}
+.app.narrow .minimap .lab{width:54px;font-size:9px}
+
+@media (max-width:1180px){
+  .sidebar{width:206px;flex-basis:206px}
+  .sidepanel{width:312px;flex-basis:312px}
+  .app.narrow .sidepanel{width:360px;flex-basis:360px}
+  .pb-group>label{display:none}
+  .pb-label{min-width:150px}
+}
+@media (max-width:980px){
+  .sidebar{display:none}
+  .pb-key{display:none}
+  .dock .hint{display:none}
+}
+</style>
+</head>
+<body>
+<div class="app" id="app">
+  <div class="app-body">
+    <nav class="rail" aria-label="Orca 活动栏">
+      <div class="logo" title="Orca">O</div>
+      <button class="rbtn active" title="资源管理器">
+        <svg width="17" height="17" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M5 1.5h6a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-11a1 1 0 0 1 1-1Z"/><path d="M4 1.5l1-1h6l1 1"/><path d="M6 4.5h4M6 7h4M6 9.5h2.5"/></svg>
+      </button>
+      <button class="rbtn" title="搜索">
+        <svg width="17" height="17" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="7" cy="7" r="4.3"/><path d="m10.2 10.2 3.2 3.2"/></svg>
+      </button>
+      <button class="rbtn" title="源代码管理">
+        <svg width="17" height="17" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><circle cx="4.5" cy="3.5" r="1.7"/><circle cx="4.5" cy="12.5" r="1.7"/><circle cx="11.5" cy="5.5" r="1.7"/><path d="M4.5 5.2v5.6M11.5 7.2c0 2.2-2 3.3-4.4 3.6"/></svg>
+      </button>
+      <button class="rbtn" title="运行">
+        <svg width="17" height="17" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M5 3.2v9.6l7-4.8-7-4.8Z"/></svg>
+      </button>
+      <button class="rbtn" title="扩展">
+        <svg width="17" height="17" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="2" y="2" width="4.6" height="4.6" rx="1"/><rect x="9.4" y="2" width="4.6" height="4.6" rx="1"/><rect x="2" y="9.4" width="4.6" height="4.6" rx="1"/><path d="M11.7 9.2v5M9.2 11.7h5"/></svg>
+      </button>
+      <div class="spacer"></div>
+      <button class="rbtn" title="设置">
+        <svg width="17" height="17" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.6v1.3M8 13.1v1.3M1.6 8h1.3M13.1 8h1.3M3.5 3.5l.9.9M11.6 11.6l.9.9M12.5 3.5l-.9.9M4.4 11.6l-.9.9"/></svg>
+      </button>
+      <div class="avatar-s" title="本地工作区">林</div>
+    </nav>
+
+    <aside class="sidebar" aria-label="项目侧栏">
+      <div class="sb-search">
+        <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="7" cy="7" r="4.2"/><path d="m10.2 10.2 3 3"/></svg>
+        <span>搜索工作区</span>
+      </div>
+      <div class="sb-section">工作区</div>
+      <div class="sb-repo">
+        <div class="top">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="#6f6c64" stroke-width="1.3"><path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h3l1.4 1.6h4.6A1.5 1.5 0 0 1 14 6.1v6.4A1.5 1.5 0 0 1 12.5 14h-9A1.5 1.5 0 0 1 2 12.5v-8Z"/></svg>
+          <span>示例项目</span>
+          <span class="sample-chip" style="margin-left:auto">示例数据</span>
+        </div>
+        <div class="branch">
+          <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="4.5" cy="4" r="1.6"/><circle cx="11.5" cy="4" r="1.6"/><circle cx="4.5" cy="12" r="1.6"/><path d="M4.5 5.6v4.8M11.5 5.6c0 3-2 4-5 4.4"/></svg>
+          <b>main</b>
+          <span>· 跟随当前工作区</span>
+        </div>
+      </div>
+      <div class="sb-section">会话</div>
+      <div class="sb-item"><span class="sdot" style="background:#c9a227"></span><span class="nm">关系看板讨论</span><span class="sub">9小时</span></div>
+      <div class="sb-section">文件<span class="mini">＋</span></div>
+      <div class="sb-file active">
+        <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M4 1.8h5l3 3v9.4H4V1.8Z"/><path d="M9 1.8v3h3"/></svg>
+        <span>第一期范围.md</span>
+      </div>
+      <div class="sb-file">
+        <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M4 1.8h5l3 3v9.4H4V1.8Z"/><path d="M9 1.8v3h3"/></svg>
+        <span>关系类型笔记.md</span>
+      </div>
+      <div class="sb-section">面板</div>
+      <div class="sb-item"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="2" y="3" width="12" height="10" rx="1.4"/><path d="M10 3v10"/></svg><span class="nm">GitHub 关系</span></div>
+      <div class="sb-foot">原型内的数据全部是合成的，用于判断界面结构，不代表任何真实仓库。</div>
+    </aside>
+
+    <div class="main">
+      <div class="tabbar" id="tabbar">
+        <div id="tabSlot" style="display:flex;min-width:0"></div>
+        <button class="tab-plus entry-spot" id="entryPlus" data-entry="入口 1" title="标签栏的「+」：候选入口之一">
+          <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M8 3v10M3 8h10"/></svg>
+        </button>
+        <div class="grow"></div>
+        <button class="tbar-icon" title="分屏编辑">
+          <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="2" y="3" width="12" height="10" rx="1.3"/><path d="M8 3v10"/></svg>
+        </button>
+        <button class="tbar-icon" title="预览">
+          <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M1.8 8s2.3-4.2 6.2-4.2S14.2 8 14.2 8 11.9 12.2 8 12.2 1.8 8 1.8 8Z"/><circle cx="8" cy="8" r="1.7"/></svg>
+        </button>
+        <div class="tbar-sep"></div>
+        <button class="tbar-icon entry-spot" id="entryPanel" data-entry="入口 2" title="右上角的布局/面板图标：候选入口之二">
+          <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="2" y="3" width="12" height="10" rx="1.3"/><path d="M6 3v10M10.3 3v10"/></svg>
+        </button>
+        <button class="tbar-icon" title="更多">
+          <svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor"><circle cx="3.5" cy="8" r="1"/><circle cx="8" cy="8" r="1"/><circle cx="12.5" cy="8" r="1"/></svg>
+        </button>
+      </div>
+      <div class="editorwrap">
+        <section class="editor" aria-label="编辑器区">
+          <div class="editor-body" id="editorBody"></div>
+        </section>
+        <aside class="sidepanel" id="sidePanel" aria-label="右侧栏"></aside>
+      </div>
+      <div class="statusbar">
+        <span class="sb-i">
+          <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="4.5" cy="4" r="1.6"/><circle cx="11.5" cy="4" r="1.6"/><circle cx="4.5" cy="12" r="1.6"/><path d="M4.5 5.6v4.8M11.5 5.6c0 3-2 4-5 4.4"/></svg>
+          main
+        </span>
+        <span class="sb-i">示例数据 · 只读原型</span>
+        <span class="grow"></span>
+        <span class="sb-i">关系看板 v1</span>
+        <span class="sb-i">UTF-8</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="dock">
+  <div class="proto-bar" role="group" aria-label="原型变体切换">
+    <button class="pb-arrow" id="pbPrev" title="上一个变体（←）" aria-label="上一个变体">‹</button>
+    <div class="pb-label"><b id="pbKey">A</b><span id="pbName">状态泳道看板</span></div>
+    <button class="pb-arrow" id="pbNext" title="下一个变体（→）" aria-label="下一个变体">›</button>
+    <div class="pb-sep"></div>
+    <div class="pb-group">
+      <label>容器</label>
+      <div class="seg" id="segContainer">
+        <button data-v="editor">编辑器标签页</button>
+        <button data-v="sidebar">右侧栏</button>
+      </div>
+    </div>
+    <div class="pb-group">
+      <label>类型</label>
+      <div class="seg" id="segType">
+        <button data-v="all">Issue + PR</button>
+        <button data-v="issue">只看 Issue</button>
+        <button data-v="pr">只看 PR</button>
+      </div>
+    </div>
+    <label class="pb-check" title="显示或隐藏「+」与右上角图标的候选入口标注">
+      <input type="checkbox" id="entryToggle" checked>入口标注
+    </label>
+    <div class="pb-sep"></div>
+    <span class="pb-key">← →</span>
+  </div>
+</div>
+<!--SHELL2-->
+<script>
+'use strict';
+
+/* =========================================================
+   合成数据（示例数据，不对应任何真实仓库）
+   ========================================================= */
+const ASSIGNEES = {
+  lin:  { name: '林越', initial: '林', color: '#5f7d9b' },
+  zhou: { name: '周澄', initial: '周', color: '#8a7a5f' },
+  chen: { name: '陈默', initial: '陈', color: '#6f8a78' }
+};
+
+const STATUS = {
+  todo:     { label: '待办',   cls: 'st-todo',     color: '#a5a198' },
+  progress: { label: '进行中', cls: 'st-progress', color: '#5b86ab' },
+  review:   { label: '待评审', cls: 'st-review',   color: '#bf913c' },
+  done:     { label: '已完成', cls: 'st-done',     color: '#4f8a68' }
+};
+const COLUMNS = ['todo', 'progress', 'review', 'done'];
+
+const PR_STATE = {
+  draft:  { label: '草稿',   cls: 'st-draft',  col: 'progress' },
+  open:   { label: '开放',   cls: 'st-open',   col: 'review' },
+  merged: { label: '已合并', cls: 'st-merged', col: 'done' }
+};
+
+const LABELS = {
+  epic: 'epic', data: '数据', graphql: 'GraphQL', ui: '界面', graph: '关系图',
+  layout: '布局', perf: '性能', design: '视觉', docs: '文档', filter: '筛选'
+};
+
+const ISSUES = [
+  { id:'I100', num:100, title:'关系看板 v1：把 issue 与 PR 的关系画出来', type:'Epic', status:'progress', assignee:'lin', labels:['epic'], milestone:'M1 内测', updated:'2 小时前',
+    summary:'把散落在 GitHub 上的依赖、父子与 PR 关联收进一个视图。', parent:null, blocks:[], duplicateOf:null, relatesTo:[] },
+  { id:'I101', num:101, title:'用 GraphQL 批量拉取 issue 与 PR 关系', status:'progress', assignee:'zhou', labels:['data','graphql'], milestone:'M1 内测', updated:'3 小时前',
+    summary:'一次请求取回父子、阻塞、重复与关联 PR，把配额控制在 20 点以内。', parent:'I100', blocks:['I106'], duplicateOf:null, relatesTo:[] },
+  { id:'I102', num:102, title:'关系图的布局与 SVG 连线', status:'progress', assignee:'lin', labels:['ui','graph'], milestone:'M1 内测', updated:'5 小时前',
+    summary:'按卡片的真实位置计算锚点，悬停时只强调相关的那几条。', parent:'I100', blocks:['I103'], duplicateOf:null, relatesTo:[] },
+  { id:'I103', num:103, title:'右侧栏面板：按关系分组的关系抽屉', status:'todo', assignee:'chen', labels:['ui'], milestone:'M1 内测', updated:'昨天',
+    summary:'点开一张卡，按父、子、阻塞、PR 分组列出关系。', parent:'I100', blocks:[], duplicateOf:null, relatesTo:['I111'] },
+  { id:'I104', num:104, title:'编辑器标签页里的全宽看板', status:'todo', assignee:'lin', labels:['ui','layout'], milestone:'M2 规划', updated:'昨天',
+    summary:'在编辑器区铺满四个状态泳道，关系线可常显或按需显示。', parent:'I100', blocks:[], duplicateOf:null, relatesTo:[] },
+  { id:'I105', num:105, title:'识别当前工作区的 GitHub 仓库', status:'done', assignee:'zhou', labels:['data'], milestone:'M1 内测', updated:'2 天前',
+    summary:'读工作区的 remote；识别不到时给一个仓库选择器兜底。', parent:'I100', blocks:['I107'], duplicateOf:null, relatesTo:[] },
+  { id:'I106', num:106, title:'关系数据缓存与增量刷新', status:'review', assignee:'zhou', labels:['data','perf'], milestone:'M1 内测', updated:'1 小时前',
+    summary:'按 updatedAt 做增量，冷启动先读本地缓存。', parent:'I101', blocks:['I109'], duplicateOf:null, relatesTo:[] },
+  { id:'I107', num:107, title:'空状态与首次使用引导', status:'todo', assignee:'chen', labels:['ui','docs'], milestone:'M2 规划', updated:'3 天前',
+    summary:'没有关系的项目也要有可读的空状态，而不是一张白板。', parent:'I100', blocks:[], duplicateOf:null, relatesTo:[] },
+  { id:'I108', num:108, title:'关系线的视觉规范：实线与虚线', status:'review', assignee:'lin', labels:['design'], milestone:'M1 内测', updated:'4 小时前',
+    summary:'硬关系用实线，重复与相关用虚线，整张图不超过三种颜色。', parent:'I102', blocks:[], duplicateOf:null, relatesTo:[] },
+  { id:'I109', num:109, title:'200 个 issue 时的渲染性能', status:'progress', assignee:'lin', labels:['perf'], milestone:'M2 规划', updated:'30 分钟前',
+    summary:'只画可见范围内的线，滚动与缩放时合并重绘。', parent:'I102', blocks:['I104'], duplicateOf:null, relatesTo:[] },
+  { id:'I110', num:110, title:'拉取关系数据的老脚本', status:'done', assignee:'zhou', labels:['data'], milestone:'M1 内测', updated:'5 天前',
+    summary:'最早的一版拉取脚本，后来并进了 #101。', parent:null, blocks:[], duplicateOf:'I101', relatesTo:[] },
+  { id:'I111', num:111, title:'按标签与里程碑筛选卡片', status:'todo', assignee:'chen', labels:['ui','filter'], milestone:'M2 规划', updated:'2 天前',
+    summary:'筛选后仍要保留跨筛选边界的关系提示。', parent:null, blocks:[], duplicateOf:null, relatesTo:['I103'] }
+];
+
+const PRS = [
+  { id:'P201', num:201, title:'关系数据：GraphQL 批量查询', state:'merged', assignee:'zhou', labels:['data','graphql'],
+    closes:['I101'], stackOn:null, base:'main', head:'feat/graphql-relations', updated:'1 天前',
+    summary:'一次 GraphQL 查询拿回关系字段，200 个 issue 约 12 个配额点。' },
+  { id:'P202', num:202, title:'关系连线与悬停高亮', state:'open', assignee:'lin', labels:['ui','graph'],
+    closes:['I102'], stackOn:'P201', base:'feat/graphql-relations', head:'feat/relation-lines', updated:'20 分钟前',
+    summary:'在卡片之间画贝塞尔曲线，悬停高亮，重复关系用虚线。' },
+  { id:'P203', num:203, title:'按工作区识别 GitHub 仓库', state:'merged', assignee:'zhou', labels:['data'],
+    closes:['I105'], stackOn:null, base:'main', head:'feat/workspace-repo', updated:'2 天前',
+    summary:'从工作区 remote 解析 owner/repo，失败时退回选择器。' },
+  { id:'P204', num:204, title:'关系抽屉：分组列表', state:'draft', assignee:'chen', labels:['ui'],
+    closes:['I103'], stackOn:null, base:'main', head:'feat/relation-drawer', updated:'6 小时前',
+    summary:'按关系种类分组的抽屉，空状态与键盘导航还没做完。' },
+  { id:'P205', num:205, title:'缓存层与增量刷新', state:'merged', assignee:'zhou', labels:['data','perf'],
+    closes:['I106'], stackOn:null, base:'main', head:'feat/cache', updated:'1 天前',
+    summary:'按 key 缓存关系图，进入面板先读缓存再后台刷新。' }
+];
+
+/* ---------- 索引与派生 ---------- */
+const ALL_NODES = [...ISSUES, ...PRS];
+const BY_ID = {};
+ALL_NODES.forEach(n => { BY_ID[n.id] = n; });
+
+const EDGES = (() => {
+  const out = [], seen = new Set();
+  const add = (a, b, kind) => {
+    if (!BY_ID[a] || !BY_ID[b]) return;
+    const key = kind + '|' + [a, b].sort().join('|');
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push({ a, b, kind });
+  };
+  ISSUES.forEach(i => {
+    if (i.parent) add(i.parent, i.id, 'parent');
+    (i.blocks || []).forEach(b => add(i.id, b, 'blocks'));
+    if (i.duplicateOf) add(i.id, i.duplicateOf, 'duplicate');
+    (i.relatesTo || []).forEach(r => add(i.id, r, 'relate'));
+  });
+  PRS.forEach(p => {
+    (p.closes || []).forEach(c => add(p.id, c, 'closes'));
+    if (p.stackOn) add(p.stackOn, p.id, 'stack');
+  });
+  return out;
+})();
+
+const isPR = id => id[0] === 'P';
+const nodeOf = id => BY_ID[id];
+const statusKeyOf = n => isPR(n.id) ? PR_STATE[n.state].col : n.status;
+const childrenOf = id => ISSUES.filter(i => i.parent === id);
+
+function allDescendants(id, acc = []) {
+  childrenOf(id).forEach(c => { acc.push(c.id); allDescendants(c.id, acc); });
+  return acc;
+}
+
+/* =========================================================
+   状态
+   ========================================================= */
+const state = {
+  variant: 'A',
+  container: 'editor',
+  type: 'all',
+  showAll: false,
+  showEntry: true,
+  sel: null,
+  hover: null,
+  focus: 'I101',
+  focusStack: ['I101'],
+  collapsed: new Set(),
+  groupCollapsed: new Set(),
+  scrollMemo: {}
+};
+
+const VARIANTS = {
+  A: { name: '状态泳道看板', title: '关系看板', sub: '按状态分列，悬停才画关系线' },
+  B: { name: '聚焦关系视图', title: '聚焦关系', sub: '一张卡在中间，上下游分别展开' },
+  C: { name: '依赖树 / 路线图', title: '依赖树', sub: '按 epic 分组，行间箭头表示阻塞' }
+};
+const VARIANT_ORDER = ['A', 'B', 'C'];
+
+/* ---------- 小组件 ---------- */
+const $ = (sel, root = document) => root.querySelector(sel);
+const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
+
+function esc(s) {
+  return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+}
+
+function issueIcon(size = 14) {
+  return `<svg class="ico ico-issue" width="${size}" height="${size}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="8" r="5.1"/><circle cx="8" cy="8" r="1.5" fill="currentColor" stroke="none"/></svg>`;
+}
+function prIcon(size = 14) {
+  return `<svg class="ico ico-pr" width="${size}" height="${size}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><circle cx="4.6" cy="3.9" r="1.7"/><circle cx="4.6" cy="12.1" r="1.7"/><path d="M4.6 5.6v4.8"/><circle cx="11.4" cy="4.8" r="1.7"/><path d="M11.4 6.5v1.6c0 1.6-1.3 2.6-2.9 2.9"/></svg>`;
+}
+function epicIcon(size = 14) {
+  return `<svg class="ico ico-epic" width="${size}" height="${size}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 14V2.5"/><path d="M4.5 2.8h7.2l-1.7 2.7 1.7 2.7H4.5"/></svg>`;
+}
+function nodeIcon(idOrNode, size = 14) {
+  const n = typeof idOrNode === 'string' ? nodeOf(idOrNode) : idOrNode;
+  if (!n) return '';
+  if (n.id[0] === 'P') return prIcon(size);
+  if (n.type === 'Epic') return epicIcon(size);
+  return issueIcon(size);
+}
+function avatar(key, size = 16) {
+  const a = ASSIGNEES[key] || { initial: '?', color: '#999' };
+  return `<span class="avatar" style="width:${size}px;height:${size}px;background:${a.color}" title="${esc(a.name)}">${a.initial}</span>`;
+}
+function labelChips(labels, max = 3) {
+  return (labels || []).slice(0, max)
+    .map(k => `<span class="lbl lbl-${k}">${esc(LABELS[k] || k)}</span>`).join('');
+}
+function statePill(n) {
+  if (!n) return '';
+  if (isPR(n.id)) {
+    const s = PR_STATE[n.state];
+    return `<span class="state ${s.cls}"><span class="sdot" style="background:currentColor"></span>${s.label}</span>`;
+  }
+  const s = STATUS[n.status];
+  return `<span class="state ${s.cls}"><span class="sdot" style="background:currentColor"></span>${s.label}</span>`;
+}
+function shortState(n) {
+  if (isPR(n.id)) return PR_STATE[n.state].label;
+  return STATUS[n.status].label;
+}
+
+function visibleSet() {
+  const s = new Set();
+  if (state.type !== 'pr') ISSUES.forEach(i => s.add(i.id));
+  if (state.type !== 'issue') PRS.forEach(p => s.add(p.id));
+  return s;
+}
+function isVisible(id) { return visibleSet().has(id); }
+
+function relCounts() {
+  return EDGES.length;
+}
+
+/* 与某个节点直接相连的边 */
+function edgesTouching(id) {
+  return EDGES.filter(e => e.a === id || e.b === id);
+}
+
+/* 抽屉里的关系分组 */
+function relationsOf(id) {
+  const n = nodeOf(id);
+  const g = { parent: [], children: [], blocking: [], blocked: [], prs: [], closed: [], stack: [], soft: [] };
+  const push = (arr, v) => { if (v && !arr.includes(v)) arr.push(v); };
+  if (!isPR(id)) {
+    if (n.parent) push(g.parent, n.parent);
+    childrenOf(id).forEach(c => push(g.children, c.id));
+    (n.blocks || []).forEach(b => push(g.blocking, b));
+    ISSUES.filter(x => (x.blocks || []).includes(id)).forEach(x => push(g.blocked, x.id));
+    PRS.filter(p => (p.closes || []).includes(id)).forEach(p => push(g.prs, p.id));
+    if (n.duplicateOf) push(g.soft, n.duplicateOf);
+    (n.relatesTo || []).forEach(r => push(g.soft, r));
+    ISSUES.filter(x => x.duplicateOf === id).forEach(x => push(g.soft, x.id));
+    ISSUES.filter(x => (x.relatesTo || []).includes(id)).forEach(x => push(g.soft, x.id));
+  } else {
+    (n.closes || []).forEach(c => push(g.closed, c));
+    if (n.stackOn) push(g.stack, n.stackOn);
+    PRS.filter(p => p.stackOn === id).forEach(p => push(g.stack, p.id));
+  }
+  return g;
+}
+
+/* 聚焦视图的上下游 */
+function focusGrouping(id) {
+  const n = nodeOf(id);
+  const up = [], down = [];
+  const add = (arr, other, tag, kind) => {
+    if (!other || !nodeOf(other)) return;
+    const hit = arr.find(x => x.id === other);
+    if (hit) { if (!hit.tags.includes(tag)) hit.tags.push(tag); return; }
+    arr.push({ id: other, tags: [tag], kind });
+  };
+  if (!isPR(id)) {
+    if (n.parent) add(up, n.parent, '父 issue', 'parent');
+    ISSUES.filter(x => (x.blocks || []).includes(id)).forEach(x => add(up, x.id, '阻塞它的 issue', 'blocks'));
+    childrenOf(id).forEach(c => add(down, c.id, '子 issue', 'parent'));
+    (n.blocks || []).forEach(b => add(down, b, '被它阻塞', 'blocks'));
+    PRS.filter(p => (p.closes || []).includes(id)).forEach(p => add(down, p.id, '关联 PR', 'closes'));
+    if (n.duplicateOf) add(up, n.duplicateOf, '它重复的 issue', 'duplicate');
+    (n.relatesTo || []).forEach(r => add(down, r, '相关', 'relate'));
+    ISSUES.filter(x => x.duplicateOf === id).forEach(x => add(down, x.id, '重复了它', 'duplicate'));
+    ISSUES.filter(x => (x.relatesTo || []).includes(id)).forEach(x => add(down, x.id, '相关', 'relate'));
+  } else {
+    (n.closes || []).forEach(c => add(up, c, '关闭的 issue', 'closes'));
+    if (n.stackOn) add(up, n.stackOn, '栈底 PR', 'stack');
+    PRS.filter(p => p.stackOn === id).forEach(p => add(down, p.id, '叠加在它上面', 'stack'));
+  }
+  return { up, down };
+}
+/* =========================================================
+   外壳渲染
+   ========================================================= */
+function docIcon(size = 14) {
+  return `<svg class="ico" width="${size}" height="${size}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M4 1.8h5l3 3v9.4H4V1.8Z"/><path d="M9 1.8v3h3"/></svg>`;
+}
+function boardIcon(size = 14) {
+  return `<svg class="ico" width="${size}" height="${size}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="2" y="2.5" width="12" height="11" rx="1.4"/><path d="M6 2.5v11M10 2.5v11"/></svg>`;
+}
+function panelIcon(size = 14) {
+  return `<svg class="ico" width="${size}" height="${size}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="2" y="3" width="12" height="10" rx="1.4"/><path d="M9.6 3v10"/></svg>`;
+}
+function blockedIcon(size = 10) {
+  return `<svg class="ico" width="${size}" height="${size}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="8" cy="8" r="4.5"/><path d="m5.2 10.8 5.6-5.6"/></svg>`;
+}
+function chevIcon(size = 12) {
+  return `<svg class="ico" width="${size}" height="${size}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="m6 3.5 4.5 4.5L6 12.5"/></svg>`;
+}
+
+function captureScroll() {
+  const memo = {};
+  document.querySelectorAll('[data-col-cards]').forEach(el => { memo[el.dataset.colCards] = el.scrollTop; });
+  const k = document.querySelector('.kanban'); if (k) memo.__kanban = k.scrollLeft;
+  const t = document.querySelector('.tree-wrap'); if (t) memo.__tree = t.scrollTop;
+  return memo;
+}
+function restoreScroll(memo) {
+  Object.keys(memo).forEach(key => {
+    if (key === '__kanban') { const k = document.querySelector('.kanban'); if (k) k.scrollLeft = memo[key]; return; }
+    if (key === '__tree') { const t = document.querySelector('.tree-wrap'); if (t) t.scrollTop = memo[key]; return; }
+    const el = document.querySelector(`[data-col-cards="${key}"]`);
+    if (el) el.scrollTop = memo[key];
+  });
+}
+
+function updateTabs() {
+  const board = state.container === 'editor';
+  const tab = board
+    ? `<div class="tab active">${boardIcon(13)}<span class="tname">GitHub 关系看板</span><span class="tclose" title="关闭（原型不实现）">×</span></div>`
+    : `<div class="tab active">${docIcon(13)}<span class="tname">第一期范围.md</span><span class="tclose" title="关闭（原型不实现）">×</span></div>`;
+  $('#tabSlot').innerHTML = tab;
+}
+
+function render() {
+  const memo = captureScroll();
+  const app = $('#app');
+  app.classList.toggle('narrow', state.container === 'sidebar');
+  app.classList.toggle('no-entry', !state.showEntry);
+  updateTabs();
+
+  const inEditor = state.container === 'editor';
+  const boardHost = inEditor ? $('#editorBody') : $('#sidePanel');
+  const otherHost = inEditor ? $('#sidePanel') : $('#editorBody');
+  otherHost.innerHTML = inEditor ? panelHTML() : docHTML();
+  boardHost.innerHTML = boardHTML();
+
+  updateBar();
+  restoreScroll(memo);
+  requestAnimationFrame(() => { afterRender(); });
+}
+
+function updateBar() {
+  $('#pbKey').textContent = state.variant;
+  $('#pbName').textContent = VARIANTS[state.variant].name;
+  document.querySelectorAll('#segContainer button').forEach(b => b.classList.toggle('on', b.dataset.v === state.container));
+  document.querySelectorAll('#segType button').forEach(b => b.classList.toggle('on', b.dataset.v === state.type));
+  $('#entryToggle').checked = state.showEntry;
+}
+
+function afterRender() {
+  const body = $('#boardBody');
+  if (!body) return;
+  if (state.variant === 'A') {
+    paintKanban();
+    document.querySelectorAll('.card').forEach(card => {
+      card.addEventListener('mouseenter', () => { state.hover = card.dataset.id; paintKanban(); });
+      card.addEventListener('mouseleave', () => {
+        if (state.hover === card.dataset.id) { state.hover = null; paintKanban(); }
+      });
+    });
+    const kan = document.querySelector('.kanban');
+    if (kan) kan.addEventListener('scroll', schedulePaint, { passive: true });
+    document.querySelectorAll('[data-col-cards]').forEach(el => el.addEventListener('scroll', schedulePaint, { passive: true }));
+  }
+  if (state.variant === 'C') {
+    paintTree(null);
+    document.querySelectorAll('.trow').forEach(row => {
+      row.addEventListener('mouseenter', () => { state.hover = row.dataset.id; paintTree(row.dataset.id); });
+      row.addEventListener('mouseleave', () => {
+        if (state.hover === row.dataset.id) { state.hover = null; paintTree(null); }
+      });
+    });
+    const wrap = document.querySelector('.tree-wrap');
+    if (wrap) wrap.addEventListener('scroll', schedulePaint, { passive: true });
+  }
+}
+
+let paintPending = false;
+function schedulePaint() {
+  if (paintPending) return;
+  paintPending = true;
+  requestAnimationFrame(() => {
+    paintPending = false;
+    if (state.variant === 'A') paintKanban();
+    else if (state.variant === 'C') paintTree(state.hover);
+  });
+}
+
+/* ---------- 看板外框 ---------- */
+function boardHTML() {
+  const v = VARIANTS[state.variant];
+  let tools = '';
+  let sub = v.sub;
+  if (state.variant === 'A') {
+    const vis = visibleSet();
+    const shown = ALL_NODES.filter(n => vis.has(n.id)).length;
+    sub = `按状态分列 · ${shown} 项`;
+    tools = `<label class="toggle" title="不悬停也显示所有关系，用来看线多起来是什么样">
+      <input type="checkbox" id="showAll" ${state.showAll ? 'checked' : ''}><span class="tw">显示全部关系</span></label>`;
+  } else if (state.variant === 'B') {
+    sub = '以一张卡为中心 · 上下游分别展开';
+  } else {
+    sub = '按 epic 分组 · 行间箭头是阻塞';
+  }
+  const body = state.variant === 'A' ? kanbanHTML() : state.variant === 'B' ? focusHTML() : treeHTML();
+  return `<div class="board" id="board">
+    <div class="board-head">
+      <span class="board-title">${esc(v.title)}</span>
+      <span class="sample-chip">示例数据</span>
+      <span class="board-sub">${esc(sub)}</span>
+      <span class="grow"></span>
+      <div class="board-tool">${tools}</div>
+    </div>
+    <div class="board-body" id="boardBody">
+      ${body}
+      ${drawerHTML()}
+    </div>
+    <div class="board-foot">${footHTML()}</div>
+  </div>`;
+}
+
+function footHTML() {
+  if (state.variant === 'A') {
+    return `<span>悬停一张卡看它的关系，点击打开关系抽屉</span><span>·</span><span>实线是硬关系，虚线是重复 / 相关</span>`;
+  }
+  if (state.variant === 'B') {
+    return `<span>点任意节点把它移到中间</span><span>·</span><span>底部小地图标出焦点在全图的位置</span>`;
+  }
+  return `<span>箭头 = 阻塞（从阻塞方指向被阻塞方）</span><span>·</span><span>右侧 chip = 关联 PR</span>`;
+}
+
+/* ---------- A 看板 ---------- */
+function cardHTML(n) {
+  const pr = isPR(n.id);
+  const blocked = pr ? 0 : ISSUES.filter(x => (x.blocks || []).includes(n.id)).length;
+  const kids = pr ? [] : allDescendants(n.id);
+  const doneKids = kids.filter(id => nodeOf(id).status === 'done').length;
+  const progress = kids.length ? Math.round(doneKids / kids.length * 100) : 0;
+  return `<div class="card${state.sel === n.id ? ' sel' : ''}" data-id="${n.id}" data-act="select" tabindex="0" role="button"
+      aria-label="${esc('#' + n.num + ' ' + n.title)}">
+    <div class="card-top">
+      ${nodeIcon(n, 13)}
+      <span class="num">#${n.num}</span>
+      <span class="right">${pr ? statePill(n) : ''}</span>
+    </div>
+    <div class="card-title">${esc(n.title)}</div>
+    ${n.labels && n.labels.length ? `<div class="card-labels">${labelChips(n.labels, 2)}</div>` : ''}
+    <div class="card-foot">
+      ${avatar(n.assignee, 17)}
+      <span class="meta">${esc(n.updated)}</span>
+      <span class="spacer"></span>
+      ${blocked ? `<span class="fitem blk" title="${blocked} 个 issue 阻塞它">${blockedIcon(10)}${blocked}</span>` : ''}
+      ${kids.length ? `<span class="fitem subprog" title="子 issue 完成 ${doneKids}/${kids.length}">
+        <span class="track"><span class="fill" style="display:block;width:${progress}%"></span></span>${doneKids}/${kids.length}</span>` : ''}
+    </div>
+  </div>`;
+}
+
+function kanbanHTML() {
+  const vis = visibleSet();
+  const byCol = {};
+  COLUMNS.forEach(c => { byCol[c] = ALL_NODES.filter(n => vis.has(n.id) && statusKeyOf(n) === c); });
+  return `<div class="kanban" id="kanban">
+    ${COLUMNS.map(col => `<div class="kcol" data-col="${col}">
+      <div class="kcol-head">
+        <span class="sdot" style="background:${STATUS[col].color}"></span>
+        <span>${STATUS[col].label}</span>
+        <span class="cnt">${byCol[col].length}</span>
+        <button class="add" title="原型只读，不能新建" aria-label="新建（不实现）">+</button>
+      </div>
+      <div class="kcol-cards" data-col-cards="${col}">
+        ${byCol[col].map(cardHTML).join('') || `<div class="kempty">这一列是空的</div>`}
+      </div>
+    </div>`).join('')}
+    <svg class="rel-layer" id="aRel" aria-hidden="true"></svg>
+  </div>`;
+}
+
+/* ---------- 关系抽屉 ---------- */
+function drawerRowHTML(id) {
+  const n = nodeOf(id);
+  if (!n) return '';
+  return `<div class="dr-row" data-act="select" data-id="${id}" title="${esc(n.title)}">
+    ${nodeIcon(n, 13)}
+    <span class="num">#${n.num}</span>
+    <span class="tt">${esc(n.title)}</span>
+    ${statePill(n)}
+  </div>`;
+}
+
+function drawerHTML() {
+  if (state.variant !== 'A' || !state.sel) return '';
+  const n = nodeOf(state.sel);
+  if (!n) return '';
+  const g = relationsOf(n.id);
+  const defs = [
+    ['父 issue', g.parent], ['子 issue', g.children], ['阻塞', g.blocking], ['被阻塞', g.blocked],
+    ['关联 PR', g.prs], ['关闭的 issue', g.closed], ['PR 栈', g.stack], ['重复或相关', g.soft]
+  ];
+  const used = defs.filter(([, arr]) => arr.length);
+  return `<div class="drawer" role="dialog" aria-label="关系详情">
+    <div class="drawer-head">
+      <button class="drawer-back" data-act="close-drawer">‹ 返回看板</button>
+      <div class="drawer-title">${nodeIcon(n, 14)}<span>${esc(n.title)}</span></div>
+      <div class="drawer-meta">
+        <span class="num" style="font-family:var(--mono);font-size:10px;color:var(--faint)">#${n.num}</span>
+        ${statePill(n)}
+        ${avatar(n.assignee, 15)}
+        ${labelChips(n.labels, 3)}
+      </div>
+    </div>
+    <div class="drawer-body">
+      ${used.length ? used.map(([label, arr]) => `<div class="dr-group">
+        <h4>${label}<span class="n">${arr.length}</span></h4>
+        ${arr.map(drawerRowHTML).join('')}
+      </div>`).join('') : `<div class="dr-empty">这个节点暂时没有已记录的关系。</div>`}
+      ${drawerSummary(n)}
+    </div>
+    <div class="dr-note">只读原型：点任意一行可以继续看它的关系；所有操作都不会写回 GitHub。</div>
+  </div>`;
+}
+
+function drawerSummary(n) {
+  const pr = isPR(n.id);
+  const bits = [];
+  if (pr) {
+    bits.push(`<div class="dr-group"><h4>分支</h4>
+      <div style="font-family:var(--mono);font-size:10.5px;color:#5d5a52;line-height:1.7">
+        ${esc(n.base)} ← ${esc(n.head)}</div></div>`);
+  } else {
+    bits.push(`<div class="dr-group"><h4>说明</h4>
+      <div style="font-size:11px;line-height:1.6;color:#5d5a52">${esc(n.summary || '')}</div></div>`);
+    if (n.milestone) {
+      bits.push(`<div class="dr-group"><h4>里程碑</h4>
+        <div style="font-size:11px;color:#5d5a52">${esc(n.milestone)}</div></div>`);
+    }
+  }
+  return bits.join('');
+}
+
+/* ---------- 右侧栏插件面板（编辑器容器时） ---------- */
+function panelHTML() {
+  const rel = EDGES.length;
+  const legend = [
+    ['parent', '父子 issue', 'solid', '#8a93a0'],
+    ['blocks', '阻塞 / 被阻塞', 'solid', '#b4573a'],
+    ['closes', 'PR 关闭 issue', 'solid', '#7a5fa8'],
+    ['stack', 'PR 套 PR', 'dashed', '#7a5fa8'],
+    ['duplicate', '重复', 'dashed', '#b07d2a'],
+    ['relate', '相关', 'dotted', '#9b988f']
+  ].map(([, name, style, color]) => `<div class="lg-row">
+      <span class="lg-line" style="border-top-color:${color};border-top-style:${style};${style === 'dashed' ? 'border-top-width:2px' : ''}"></span>
+      <span>${name}</span></div>`).join('');
+  return `<div class="panel">
+    <div class="panel-head">
+      ${panelIcon(14)}
+      <span class="pt">GitHub 关系</span>
+      <span class="sample-chip">示例数据</span>
+      <span class="grow"></span>
+      <button class="ib" title="刷新（原型不联网）" aria-label="刷新">
+        <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M13 8a5 5 0 1 1-1.5-3.6"/><path d="M13 2.5V5h-2.5"/></svg>
+      </button>
+    </div>
+    <div class="panel-body">
+      <div class="p-sec">
+        <div class="repo-row">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="#6f6c64" stroke-width="1.3"><path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h3l1.4 1.6h4.6A1.5 1.5 0 0 1 14 6.1v6.4A1.5 1.5 0 0 1 12.5 14h-9A1.5 1.5 0 0 1 2 12.5v-8Z"/></svg>
+          示例项目 <span class="sub">· main</span>
+        </div>
+        <div class="lg-note">跟随当前工作区对应的仓库；不是 GitHub 仓库时，给一个仓库选择器兜底。</div>
+      </div>
+      <div class="p-sec">
+        <h4>概览</h4>
+        <div class="stats">
+          <div class="stat"><b>${ISSUES.length}</b><span>Issue</span></div>
+          <div class="stat"><b>${PRS.length}</b><span>PR</span></div>
+          <div class="stat"><b>${rel}</b><span>关系</span></div>
+        </div>
+      </div>
+      <div class="p-sec">
+        <h4>关系图例</h4>
+        <div class="legend">${legend}</div>
+        <div class="lg-note">同标签、同负责人、同里程碑不画线。</div>
+      </div>
+      <div class="p-sec">
+        <h4>入口（待定）</h4>
+        <div class="entry-list">
+          <div class="entry-item"><span class="k">1</span><span>标签栏「+」：只能靠新建一个文件来挂自定义编辑器。入口浅，但会多出一个文件，和「只读、跟随工作区」不太搭。</span></div>
+          <div class="entry-item"><span class="k">2</span><span>右上角面板图标：这是 Orca 自带的面板开关，插件不能直接加图标。只有把看板做成右侧栏面板，才吃得到这个入口。</span></div>
+        </div>
+      </div>
+      <div class="p-foot">原型只读 · 数据为合成示例 · 不连接 GitHub</div>
+    </div>
+  </div>`;
+}
+
+/* ---------- 窄容器里的示例文档 ---------- */
+function docHTML() {
+  return `<div class="doc">
+    <h1 class="dt">第一期范围</h1>
+    <div class="dsub"><span>示例文档</span><span>·</span><span>更新于 2 天前</span><span>·</span><span>${avatar('lin', 15)} 林越</span></div>
+    <p>这一版只回答一件事：issue 和 PR 之间的关系，应该怎么被看见。</p>
+    <h3>已经定下的</h3>
+    <ul>
+      <li>自用工具，先不做登录、发布和多账号。</li>
+      <li>只读。点卡片可以跳回 GitHub，但看板里不写任何东西。</li>
+      <li>只画 GitHub 原生记录的关系：父子、阻塞、PR 关闭的 issue、PR 套 PR、重复 / 相关。</li>
+      <li>重复和相关用虚线，和硬关系区分开。</li>
+    </ul>
+    <h3>还要拍板的</h3>
+    <ul>
+      <li>关系默认怎么呈现：状态看板、聚焦视图，还是依赖树。</li>
+      <li>日常入口放在标签栏的「+」，还是右上角的视图图标。</li>
+      <li>issue 和 PR 混在一个视图，还是拆成两个。</li>
+    </ul>
+    <h3>不在这一版</h3>
+    <p>搜索、批量操作、写评论、跨仓库聚合、按人筛选。先把关系看清楚，再谈别的。</p>
+    <div class="dnote">窄容器里，看板会被压到右侧栏的宽度。可以先在这里感受一下日常使用的密度。</div>
+  </div>`;
+}
+/* =========================================================
+   A：状态泳道看板，SVG 关系线
+   ========================================================= */
+const REL_COLOR = { parent: '#8a93a0', blocks: '#b4573a', closes: '#7a5fa8', stack: '#7a5fa8' };
+
+function paintKanban() {
+  const svg = document.getElementById('aRel');
+  const kan = document.getElementById('kanban');
+  if (!svg || !kan) return;
+  const w = kan.clientWidth, h = kan.clientHeight;
+  if (!w || !h) return;
+  const box = kan.getBoundingClientRect();
+  svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
+  svg.setAttribute('width', w);
+  svg.setAttribute('height', h);
+
+  let defs = '<defs>';
+  Object.keys(REL_COLOR).forEach(kind => {
+    defs += `<marker id="arw-${kind}" viewBox="0 0 8 8" refX="6.6" refY="4" markerWidth="7" markerHeight="7"
+      markerUnits="userSpaceOnUse" orient="auto"><path d="M0.5 0.5 L7.5 4 L0.5 7.5 z" fill="${REL_COLOR[kind]}"/></marker>`;
+  });
+  defs += '</defs>';
+
+  const vis = visibleSet();
+  const active = state.hover || state.sel;
+  if (!state.showAll && !active) { svg.innerHTML = defs; return; }
+
+  const edges = EDGES.filter(e => vis.has(e.a) && vis.has(e.b));
+  let out = defs;
+  edges.forEach(e => {
+    const ea = document.querySelector(`.card[data-id="${e.a}"]`);
+    const eb = document.querySelector(`.card[data-id="${e.b}"]`);
+    if (!ea || !eb) return;
+    const ra = ea.getBoundingClientRect();
+    const rb = eb.getBoundingClientRect();
+    if (!ra.width || !rb.width) return;
+
+    const sameCol = Math.abs((ra.left + ra.right) / 2 - (rb.left + rb.right) / 2) < 14;
+    let x1, x2, dir;
+    if (sameCol) {
+      x1 = ra.right - box.left;
+      x2 = rb.right - box.left;
+      dir = 1;
+    } else if (rb.left > ra.left) {
+      x1 = ra.right - box.left;
+      x2 = rb.left - box.left;
+      dir = 1;
+    } else {
+      x1 = ra.left - box.left;
+      x2 = rb.right - box.left;
+      dir = -1;
+    }
+    const y1 = ra.top - box.top + ra.height / 2;
+    const y2 = rb.top - box.top + rb.height / 2;
+    const c = sameCol ? 34 : Math.max(26, Math.min(90, Math.abs(x2 - x1) * 0.46));
+    const d = `M${x1.toFixed(1)} ${y1.toFixed(1)} C${(x1 + dir * c).toFixed(1)} ${y1.toFixed(1)}, ${(x2 - dir * c).toFixed(1)} ${y2.toFixed(1)}, ${x2.toFixed(1)} ${y2.toFixed(1)}`;
+
+    const hot = active && (e.a === active || e.b === active);
+    const cls = ['rel-path', e.kind];
+    if (hot) cls.push('hot');
+    else if (active) cls.push('dim');
+    const marker = REL_COLOR[e.kind] ? ` marker-end="url(#arw-${e.kind})"` : '';
+    out += `<path class="${cls.join(' ')}" d="${d}"${marker}></path>`;
+  });
+  svg.innerHTML = out;
+}
+
+/* =========================================================
+   B：聚焦关系视图
+   ========================================================= */
+function focusNodeHTML(entry) {
+  const n = nodeOf(entry.id);
+  if (!n) return '';
+  const tone = entry.kind === 'blocks' ? '#b4573a'
+    : entry.kind === 'closes' ? '#7a5fa8'
+    : (entry.kind === 'duplicate' || entry.kind === 'relate') ? '#b07d2a'
+    : entry.kind === 'stack' ? '#7a5fa8' : '#8a93a0';
+  return `<div class="node" data-act="focus" data-id="${n.id}" tabindex="0" role="button"
+      style="box-shadow:inset 2px 0 0 ${tone}" title="点击把 #${n.num} 移到中间">
+    <div class="tag">${nodeIcon(n, 11)}<span>#${n.num}</span><span>·</span><span>${esc(entry.tags.join(' · '))}</span></div>
+    <div class="nt">${esc(n.title)}</div>
+    <div class="nm">${statePill(n)}${avatar(n.assignee, 14)}<span>${esc(ASSIGNEES[n.assignee] ? ASSIGNEES[n.assignee].name : '')}</span></div>
+  </div>`;
+}
+
+function focusCardHTML(n) {
+  const pr = isPR(n.id);
+  const kids = pr ? [] : allDescendants(n.id);
+  const done = kids.filter(id => nodeOf(id).status === 'done').length;
+  return `<div class="node focus-card">
+    <div class="ftag">
+      <span class="fnum">#${n.num}</span>
+      ${nodeIcon(n, 12)}
+      <span>${pr ? 'Pull Request' : (n.type === 'Epic' ? 'Epic' : 'Issue')}</span>
+    </div>
+    <h2>${esc(n.title)}</h2>
+    <div class="sum">${esc(n.summary || '')}</div>
+    <div class="flabels">${labelChips(n.labels, 3)}</div>
+    <div class="fmeta">
+      <span class="mi">${statePill(n)}</span>
+      <span class="mi">${avatar(n.assignee, 16)}${esc(ASSIGNEES[n.assignee] ? ASSIGNEES[n.assignee].name : '')}</span>
+      ${pr
+        ? `<span class="mi" style="font-family:var(--mono);font-size:9.5px">${esc(n.base)} ← ${esc(n.head)}</span>`
+        : `<span class="mi">${esc(n.milestone || '')}</span>`}
+      ${kids.length ? `<span class="mi">子 issue ${done}/${kids.length}</span>` : ''}
+    </div>
+  </div>`;
+}
+
+function focusHTML() {
+  if (!visibleSet().has(state.focus)) {
+    state.focus = defaultFocus();
+    state.focusStack = [state.focus];
+  }
+  const vis = visibleSet();
+  const n = nodeOf(state.focus);
+  const { up, down } = focusGrouping(state.focus);
+  const upVis = up.filter(x => vis.has(x.id));
+  const downVis = down.filter(x => vis.has(x.id));
+  const stack = state.focusStack.filter(id => nodeOf(id));
+  const crumbs = stack.map(id => {
+    const item = nodeOf(id);
+    return `<span class="crumb-sep">›</span><button class="crumb ${id === state.focus ? 'here' : ''}" data-act="crumb" data-id="${id}">#${item.num}</button>`;
+  }).join('');
+
+  return `<div class="focus">
+    <div class="crumbs">
+      <button class="crumb" data-act="focus-reset">关系图</button>${crumbs}
+      <button class="reset" data-act="focus-reset">重置焦点</button>
+    </div>
+    <div class="focus-main">
+      <div class="fcol" data-side="up">
+        <div class="fcol-head">上游<span class="n">${upVis.length}</span></div>
+        <div class="fcol-list">
+          ${upVis.length ? upVis.map(focusNodeHTML).join('') : `<div class="fcol-empty">没有上游节点</div>`}
+        </div>
+      </div>
+      <div class="fcol" data-side="center">
+        <div class="fcol-head">焦点<span class="n">1</span></div>
+        ${focusCardHTML(n)}
+      </div>
+      <div class="fcol" data-side="down">
+        <div class="fcol-head">下游<span class="n">${downVis.length}</span></div>
+        <div class="fcol-list">
+          ${downVis.length ? downVis.map(focusNodeHTML).join('') : `<div class="fcol-empty">没有下游节点</div>`}
+        </div>
+      </div>
+    </div>
+    ${minimapHTML(vis)}
+  </div>`;
+}
+
+function minimapHTML(vis) {
+  const W = 640, H = 100;
+  const pos = {};
+  if (state.type === 'pr') {
+    const bases = PRS.filter(p => vis.has(p.id) && !p.stackOn);
+    const stacked = PRS.filter(p => vis.has(p.id) && p.stackOn);
+    bases.forEach((p, i) => { pos[p.id] = { x: 250, y: 22 + i * 19 }; });
+    stacked.forEach((p, i) => { pos[p.id] = { x: 390, y: 22 + i * 19 }; });
+  } else {
+    COLUMNS.forEach((col, ci) => {
+      const items = ISSUES.filter(n => vis.has(n.id) && n.status === col);
+      items.forEach((n, i) => { pos[n.id] = { x: 42 + ci * 118, y: 17 + i * 17 }; });
+    });
+    PRS.filter(p => vis.has(p.id)).forEach((p, i) => {
+      pos[p.id] = { x: 42 + 4 * 118, y: 17 + i * 17 };
+    });
+  }
+
+  let edges = '';
+  EDGES.forEach(e => {
+    const a = pos[e.a], b = pos[e.b];
+    if (!a || !b) return;
+    const mx = (a.x + b.x) / 2;
+    edges += `<path class="mm-edge" d="M${a.x} ${a.y} Q${mx} ${(a.y + b.y) / 2} ${b.x} ${b.y}"/>`;
+  });
+
+  let nodes = '';
+  Object.keys(pos).forEach(id => {
+    const n = nodeOf(id);
+    const p = pos[id];
+    const isFocus = id === state.focus;
+    const labelRight = p.x < 480;
+    const tx = labelRight ? p.x + 8 : p.x - 8;
+    nodes += `<g class="mm-node ${isPR(id) ? 'pr' : ''} ${isFocus ? 'focus' : ''}" data-act="focus" data-id="${id}">
+      ${isFocus ? `<circle class="ring" cx="${p.x}" cy="${p.y}" r="7.6"/>` : ''}
+      <circle cx="${p.x}" cy="${p.y}" r="4.3"/>
+      <text x="${tx}" y="${p.y + 2}" text-anchor="${labelRight ? 'start' : 'end'}">${n.num}</text>
+    </g>`;
+  });
+
+  return `<div class="minimap">
+    <div class="lab"><b>小地图</b>${Object.keys(pos).length} 个节点</div>
+    <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="全图小地图">
+      ${edges}${nodes}
+    </svg>
+  </div>`;
+}
+/* =========================================================
+   C：依赖树 / 路线图
+   ========================================================= */
+function prChipHTML(p) {
+  const dot = p.state === 'merged' ? '#7a5fa8' : p.state === 'open' ? '#3f7f5a' : '#8a8780';
+  return `<span class="prchip ${p.state}" title="${esc(p.title)} · ${shortState(p)}">
+    <span class="st-dot" style="background:${dot};width:4px;height:4px;border-radius:50%;display:inline-block"></span>#${p.num}</span>`;
+}
+
+function treeRowHTML(n, depth, vis) {
+  const kids = childrenOf(n.id).filter(c => vis.has(c.id));
+  const collapsed = state.collapsed.has(n.id);
+  const prs = PRS.filter(p => vis.has(p.id) && (p.closes || []).includes(n.id));
+  const soft = [];
+  if (n.duplicateOf) soft.push(['重复', n.duplicateOf]);
+  (n.relatesTo || []).forEach(r => soft.push(['相关', r]));
+  return `<div class="trow" data-id="${n.id}" style="--indent:${depth * 16}px">
+    <span class="chev ${kids.length ? (collapsed ? '' : 'open') : 'leaf'}"
+      ${kids.length ? `data-act="toggle-node" data-id="${n.id}" role="button" title="展开 / 收起"` : 'aria-hidden="true"'}>${chevIcon(11)}</span>
+    ${nodeIcon(n, 13)}
+    <span class="num">#${n.num}</span>
+    <span class="tt" title="${esc(n.title)}">${esc(n.title)}</span>
+    <span class="lbls">${labelChips(n.labels, 2)}</span>
+    <span class="st">${statePill(n)}</span>
+    <span class="av">${avatar(n.assignee, 17)}</span>
+    <span class="prs">
+      ${soft.map(([t, id]) => `<span class="soft" title="${t} #${nodeOf(id).num}">${t} #${nodeOf(id).num}</span>`).join('')}
+      ${prs.map(prChipHTML).join('')}
+    </span>
+  </div>`;
+}
+
+function treeRowsHTML(id, depth, vis) {
+  return childrenOf(id).filter(c => vis.has(c.id)).map(c => {
+    const open = !state.collapsed.has(c.id);
+    return treeRowHTML(c, depth, vis) + (open ? treeRowsHTML(c.id, depth + 1, vis) : '');
+  }).join('');
+}
+
+function treeGroupHTML(root, vis) {
+  const collapsed = state.groupCollapsed.has(root.id);
+  const desc = allDescendants(root.id).filter(id => vis.has(id));
+  const done = desc.filter(id => nodeOf(id).status === 'done').length;
+  const pct = desc.length ? Math.round(done / desc.length * 100) : 0;
+  return `<div class="tgroup ${collapsed ? '' : 'open'}">
+    <div class="tgroup-head" data-act="toggle-group" data-id="${root.id}" role="button">
+      <span class="chev ${collapsed ? '' : 'open'}">${chevIcon(12)}</span>
+      ${nodeIcon(root, 14)}
+      <span class="tgroup-title"><span class="num">#${root.num}</span>${esc(root.title)}</span>
+      ${statePill(root)}
+      <span class="tgroup-meta">
+        <span class="bar"><i style="width:${pct}%"></i></span>
+        <span>子 issue 完成 ${done}/${desc.length}</span>
+      </span>
+    </div>
+    ${collapsed ? '' : `<div class="trows">${treeRowsHTML(root.id, 0, vis)}</div>`}
+  </div>`;
+}
+
+function otherGroupHTML(roots, vis) {
+  const collapsed = state.groupCollapsed.has('__other');
+  return `<div class="tgroup ${collapsed ? '' : 'open'}">
+    <div class="tgroup-head" data-act="toggle-group" data-id="__other" role="button">
+      <span class="chev ${collapsed ? '' : 'open'}">${chevIcon(12)}</span>
+      <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="#8a8780" stroke-width="1.4"><path d="M2.5 4.5h4l1.2 1.4h5.8v7.6h-11V4.5Z"/></svg>
+      <span class="tgroup-title">未归入 epic</span>
+      <span class="tgroup-meta"><span>${roots.length} 个 issue</span></span>
+    </div>
+    ${collapsed ? '' : `<div class="trows">${roots.map(r => treeRowHTML(r, 0, vis) + (state.collapsed.has(r.id) ? '' : treeRowsHTML(r.id, 1, vis))).join('')}</div>`}
+  </div>`;
+}
+
+function prRowHTML(p, depth, hasKids, collapsed) {
+  const closed = (p.closes || []).map(nodeOf).filter(Boolean);
+  const base = p.stackOn ? nodeOf(p.stackOn) : null;
+  return `<div class="trow" data-id="${p.id}" style="--indent:${depth * 16}px">
+    <span class="chev ${hasKids ? (collapsed ? '' : 'open') : 'leaf'}"
+      ${hasKids ? `data-act="toggle-node" data-id="${p.id}" role="button" title="展开 / 收起"` : 'aria-hidden="true"'}>${chevIcon(11)}</span>
+    ${prIcon(13)}
+    <span class="num">#${p.num}</span>
+    <span class="tt" title="${esc(p.title)}">${esc(p.title)}</span>
+    <span class="lbls">${labelChips(p.labels, 2)}</span>
+    <span class="st">${statePill(p)}</span>
+    <span class="av">${avatar(p.assignee, 17)}</span>
+    <span class="prs">
+      ${base ? `<span class="soft" style="color:#7a5fa8">基于 #${base.num}</span>` : ''}
+      ${closed.map(c => `<span class="soft" style="color:#3f7f5a">关闭 #${c.num}</span>`).join('')}
+    </span>
+  </div>`;
+}
+
+function prTreeHTML() {
+  const vis = visibleSet();
+  const prs = PRS.filter(p => vis.has(p.id));
+  const bases = prs.filter(p => !p.stackOn || !vis.has(p.stackOn));
+  const stackedOf = id => prs.filter(p => p.stackOn === id);
+  const hasStack = prs.some(p => p.stackOn);
+  return `<div class="tree-wrap" id="treeWrap"><div class="tree-content" id="treeContent">
+    <div class="tgroup open">
+      <div class="tgroup-head" data-act="toggle-group" data-id="__prs" role="button">
+        <span class="chev open">${chevIcon(12)}</span>
+        ${prIcon(14)}
+        <span class="tgroup-title">${hasStack ? 'PR 栈与独立 PR' : 'Pull Requests'}</span>
+        <span class="tgroup-meta"><span>${prs.length} 个 PR</span></span>
+      </div>
+      <div class="trows">
+        ${bases.map(p => {
+          const kids = stackedOf(p.id);
+          const collapsed = state.collapsed.has(p.id);
+          return prRowHTML(p, 0, kids.length > 0, collapsed) +
+            (!collapsed ? kids.map(k => prRowHTML(k, 1, false, false)).join('') : '');
+        }).join('')}
+      </div>
+    </div>
+    <div class="tree-foot">只看 PR 时，列表按 PR 栈展开；关联合并到 issue 上的关系在混合视图里看更清楚。</div>
+    <svg class="tree-layer" id="treeLayer" aria-hidden="true"></svg>
+  </div></div>`;
+}
+
+function treeHTML() {
+  if (state.type === 'pr') return prTreeHTML();
+  const vis = visibleSet();
+  const roots = ISSUES.filter(i => vis.has(i.id) && !i.parent);
+  const epics = roots.filter(r => r.type === 'Epic');
+  const others = roots.filter(r => r.type !== 'Epic');
+  return `<div class="tree-wrap" id="treeWrap"><div class="tree-content" id="treeContent">
+    ${epics.map(r => treeGroupHTML(r, vis)).join('')}
+    ${others.length ? otherGroupHTML(others, vis) : ''}
+    <div class="tree-foot">箭头从阻塞方指向被阻塞方；行尾的「重复 / 相关」是软关系。</div>
+    <svg class="tree-layer" id="treeLayer" aria-hidden="true"></svg>
+  </div></div>`;
+}
+
+function paintTree(active) {
+  const svg = document.getElementById('treeLayer');
+  const content = document.getElementById('treeContent');
+  if (!svg || !content) return;
+  const w = content.offsetWidth, h = content.offsetHeight;
+  if (!w || !h) return;
+  const cr = content.getBoundingClientRect();
+  svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
+  svg.setAttribute('width', w);
+  svg.setAttribute('height', h);
+
+  const rects = {};
+  document.querySelectorAll('.trow').forEach(row => {
+    const b = row.getBoundingClientRect();
+    rects[row.dataset.id] = { y: b.top - cr.top, h: b.height };
+  });
+
+  let out = `<defs><marker id="arw-tree" viewBox="0 0 8 8" refX="6.6" refY="4" markerWidth="7" markerHeight="7"
+    markerUnits="userSpaceOnUse" orient="auto"><path d="M0.5 0.5 L7.5 4 L0.5 7.5 z" fill="#b4573a"/></marker></defs>`;
+  EDGES.filter(e => e.kind === 'blocks' && rects[e.a] && rects[e.b] && e.a !== e.b).forEach(e => {
+    const sy = rects[e.a].y + rects[e.a].h / 2;
+    const ty = rects[e.b].y + rects[e.b].h / 2;
+    if (Math.abs(ty - sy) < 8) return;
+    const down = ty > sy;
+    const bend = down ? 8 : -8;
+    const x = 7;
+    const d = `M 16 ${sy.toFixed(1)} L ${x + 3} ${sy.toFixed(1)} Q ${x} ${sy.toFixed(1)} ${x} ${(sy + bend).toFixed(1)}
+      L ${x} ${(ty - bend).toFixed(1)} Q ${x} ${ty.toFixed(1)} ${x + 8} ${ty.toFixed(1)} L 21 ${ty.toFixed(1)}`;
+    const hot = active && (e.a === active || e.b === active);
+    out += `<path class="rel-path blocks ${hot ? 'hot' : active ? 'dim' : ''}" d="${d}" marker-end="url(#arw-tree)"/>`;
+  });
+  svg.innerHTML = out;
+}
+
+/* =========================================================
+   切换、键盘、URL、交互
+   ========================================================= */
+function defaultFocus() { return state.type === 'pr' ? 'P202' : 'I101'; }
+
+function syncURL() {
+  const q = `?variant=${state.variant}&container=${state.container}&type=${state.type}`;
+  try { history.replaceState(null, '', location.pathname + q); } catch (e) { /* file:// 下可能被拒绝，忽略 */ }
+}
+
+function cycle(dir) {
+  const i = VARIANT_ORDER.indexOf(state.variant);
+  state.variant = VARIANT_ORDER[(i + dir + VARIANT_ORDER.length) % VARIANT_ORDER.length];
+  state.sel = null;
+  state.hover = null;
+  syncURL();
+  render();
+}
+
+function setVariant(v) {
+  if (!VARIANTS[v] || v === state.variant) return;
+  state.variant = v;
+  state.sel = null;
+  state.hover = null;
+  syncURL();
+  render();
+}
+function setContainer(v) {
+  if (v === state.container) return;
+  state.container = v;
+  state.sel = null;
+  state.hover = null;
+  syncURL();
+  render();
+}
+function setType(v) {
+  if (v === state.type) return;
+  state.type = v;
+  state.sel = null;
+  state.hover = null;
+  if (!visibleSet().has(state.focus)) {
+    state.focus = defaultFocus();
+    state.focusStack = [state.focus];
+  }
+  syncURL();
+  render();
+}
+
+function resetFocus() {
+  state.focus = defaultFocus();
+  state.focusStack = [state.focus];
+  render();
+}
+function focusTo(id) {
+  if (!nodeOf(id)) return;
+  if (state.focus !== id) {
+    state.focus = id;
+    state.focusStack.push(id);
+    if (state.focusStack.length > 6) state.focusStack.shift();
+  }
+  render();
+}
+
+let toastTimer = null;
+function toast(msg) {
+  let t = document.getElementById('protoToast');
+  if (!t) {
+    t = document.createElement('div');
+    t.id = 'protoToast';
+    t.className = 'proto-toast';
+    document.body.appendChild(t);
+  }
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('show'), 2800);
+}
+
+function initFromURL() {
+  const p = new URLSearchParams(location.search);
+  const v = (p.get('variant') || 'A').toUpperCase();
+  if (VARIANTS[v]) state.variant = v;
+  state.container = p.get('container') === 'sidebar' ? 'sidebar' : 'editor';
+  const t = p.get('type');
+  state.type = (t === 'issue' || t === 'pr') ? t : 'all';
+  if (state.type === 'pr') { state.focus = 'P202'; state.focusStack = ['P202']; }
+}
+
+/* 事件绑定 */
+document.addEventListener('click', e => {
+  const el = e.target.closest('[data-act]');
+  if (!el) return;
+  const act = el.dataset.act;
+  const id = el.dataset.id;
+  if (act === 'select') {
+    state.sel = id;
+    state.hover = null;
+    render();
+  } else if (act === 'close-drawer') {
+    state.sel = null;
+    render();
+  } else if (act === 'focus') {
+    focusTo(id);
+  } else if (act === 'focus-reset') {
+    resetFocus();
+  } else if (act === 'crumb') {
+    const idx = state.focusStack.lastIndexOf(id);
+    state.focus = id;
+    state.focusStack = idx >= 0 ? state.focusStack.slice(0, idx + 1) : [id];
+    render();
+  } else if (act === 'toggle-node') {
+    e.stopPropagation();
+    if (state.collapsed.has(id)) state.collapsed.delete(id);
+    else state.collapsed.add(id);
+    render();
+  } else if (act === 'toggle-group') {
+    if (state.groupCollapsed.has(id)) state.groupCollapsed.delete(id);
+    else state.groupCollapsed.add(id);
+    render();
+  }
+});
+
+document.addEventListener('change', e => {
+  if (e.target.id === 'showAll') {
+    state.showAll = e.target.checked;
+    paintKanban();
+  }
+  if (e.target.id === 'entryToggle') {
+    state.showEntry = e.target.checked;
+    $('#app').classList.toggle('no-entry', !state.showEntry);
+  }
+});
+
+document.addEventListener('keydown', e => {
+  const t = e.target;
+  if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+  if (e.key === 'ArrowLeft') { e.preventDefault(); cycle(-1); }
+  else if (e.key === 'ArrowRight') { e.preventDefault(); cycle(1); }
+  else if (e.key === 'Escape' && state.sel) { state.sel = null; render(); }
+  else if (e.key === 'Enter') {
+    const el = e.target.closest && e.target.closest('[data-act]');
+    if (el) { e.preventDefault(); el.click(); }
+  }
+});
+
+document.getElementById('pbPrev').addEventListener('click', () => cycle(-1));
+document.getElementById('pbNext').addEventListener('click', () => cycle(1));
+document.querySelectorAll('#segContainer button').forEach(b => b.addEventListener('click', () => setContainer(b.dataset.v)));
+document.querySelectorAll('#segType button').forEach(b => b.addEventListener('click', () => setType(b.dataset.v)));
+
+document.getElementById('entryPlus').addEventListener('click', () => {
+  toast('入口 1（标签栏 +）：原型只演示位置，不实现新建动作');
+});
+document.getElementById('entryPanel').addEventListener('click', () => {
+  toast('入口 2（右上角视图图标）：原型只演示位置，不实现切换动作');
+});
+
+window.addEventListener('resize', schedulePaint);
+
+initFromURL();
+render();
+
+</script>
+</body>
+</html>

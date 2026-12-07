@@ -20,4 +20,4 @@
 
 ## 未决
 
-- [UI 形态](open-questions/ui-shape.md) — 等原型：A/B/C、宽/窄、混/分
+- [UI 形态](open-questions/ui-shape.md) — 原型已完成，等拍板：A/B/C、宽/窄、混/分
