@@ -199,6 +199,37 @@ export const STYLES = `
     font-size: 11px;
   }
 
+  .ghb-pinned {
+    padding: 1px 7px;
+    border-radius: 999px;
+    border: 1px solid var(--ghb-line);
+    color: var(--ghb-muted);
+    background: rgba(127, 127, 127, 0.08);
+    font-size: 11px;
+    white-space: nowrap;
+  }
+
+  .ghb-follow {
+    flex: none;
+    padding: 2px 8px;
+    border: 1px solid var(--ghb-line);
+    border-radius: 6px;
+    background: transparent;
+    color: ${FOREGROUND};
+    font: inherit;
+    font-size: 11px;
+    cursor: pointer;
+  }
+
+  .ghb-follow:hover:not(:disabled) {
+    background: rgba(127, 127, 127, 0.16);
+  }
+
+  .ghb-follow:disabled {
+    cursor: default;
+    opacity: 0.6;
+  }
+
   .ghb-refresh {
     flex: none;
     padding: 3px 10px;

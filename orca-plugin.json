@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "github-board",
   "name": "GitHub 关系看板",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "把 GitHub issue 与 PR 的显式关系画出来。",
   "engines": { "orca": ">=1.4.292" },
   "execution": "trusted-worker",
@@ -18,6 +18,9 @@
     "commands": [
       { "id": "githubBoard.open", "title": "打开 GitHub 关系看板", "when": "workspace" },
       { "id": "githubBoard.refresh", "title": "刷新关系看板", "when": "workspace" }
+    ],
+    "newFiles": [
+      { "id": "board", "title": "新建 GitHub 关系看板", "extension": ".ghboard" }
     ],
     "settings": [
       { "key": "repoOverride", "title": "仓库覆盖", "description": "owner/name；留空则使用当前工作区的仓库。", "type": "string", "default": "" },

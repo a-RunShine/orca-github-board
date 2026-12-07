@@ -15,3 +15,9 @@
 - 需要 `workspace:write` 权限，用来写 `.orca/board.ghboard`。
 - 目标仓库的 `.gitignore` 最好忽略 `.orca/`；插件不应擅自改用户的 `.gitignore`。
 - 同一份 HTML 要同时适配宽窄两种容器。
+
+## 2026-12-07 补充：加入 `newFiles`（v0.1.1，issue #15）
+
+决定：在命令入口之外，再加 `contributes.newFiles`（「+」菜单和命令面板里的「新建 GitHub 关系看板」），创建未命名的 `.ghboard` 文件并由自定义编辑器打开。
+
+理由：v0.1.0 只有命令入口，用户找不到「新建看板」；issue #15 要求补上。代价是会在仓库根留下 `untitled.ghboard`，这一点在原型阶段已经知道并接受。命令入口保持不变，仍然创建/复用 `.orca/board.ghboard` 指针文件；两个入口并存。
