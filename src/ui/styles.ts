@@ -1123,7 +1123,8 @@ export const STYLES = `
 
   /* Wide-page relation lines (B): the left gutter exists only while the toggle is
      on and the page is wide, so the default tree keeps its width. */
-  .ghb-issue-view[data-lines="true"][data-wide="true"] .ghb-issue-row {
+  .ghb-issue-view[data-lines="true"][data-wide="true"] .ghb-issue-row,
+  .ghb-issue-view[data-lines="true"][data-wide="true"] .ghb-issue-group-head {
     padding-left: calc(76px + var(--depth, 0) * 16px);
   }
 
