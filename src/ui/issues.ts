@@ -934,10 +934,11 @@ function paintRail(
     svg.append(node)
   }
 
-  // Arrowheads last: a fan of edges from one node must not bury them.
+  // Arrowheads last: a fan of edges from one node must not bury them. The tip
+  // sits at the node end of the line so each arrow points into the blocked row.
   for (const edge of plan.edges) {
     const arrow = svgPath(
-      `M ${RAIL_START_X} ${round(edge.toY)} L ${RAIL_START_X + 5} ${round(edge.toY - 2.4)} L ${RAIL_START_X + 5} ${round(edge.toY + 2.4)} Z`,
+      `M ${RAIL_START_X + 5} ${round(edge.toY - 2.4)} L ${RAIL_START_X + 5} ${round(edge.toY + 2.4)} L ${RAIL_START_X} ${round(edge.toY)} Z`,
       'ghb-rail-arrow'
     )
     arrow.setAttribute('fill', `var(--ghb-chain-${edge.chain})`)
