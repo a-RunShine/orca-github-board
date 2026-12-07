@@ -10,6 +10,7 @@ import {
 import { renderIssueView } from './issues.ts'
 import { renderPrView, type PrViewState } from './prs.ts'
 import { followTheme, installFrameStyles } from './styles.ts'
+import { shouldFollowWorkspace } from './workspace-follow.ts'
 import {
   currentLayout,
   emptyViewState,
@@ -36,6 +37,8 @@ const MIN_REFRESH_MS = 60 * 1000
 type Elements = {
   root: HTMLElement
   repo: HTMLElement
+  pinned: HTMLElement
+  follow: HTMLButtonElement
   demo: HTMLElement
   refresh: HTMLButtonElement
   showClosed: HTMLInputElement
@@ -43,6 +46,9 @@ type Elements = {
   viewButtons: Record<BoardView, HTMLButtonElement>
   layoutButtons: Record<BoardLayout, HTMLButtonElement>
 }
+
+/** `reset` drops the current model so a new workspace's failure shows its own state. */
+type LoadRequest = { refresh?: boolean; reset?: boolean }
 
 /** The "not in the current model" hint after a cross-view jump. */
 type JumpNotice = { kind: BoardView; number: number; url: string }
@@ -95,6 +101,14 @@ function buildShell(root: HTMLElement, surface: BoardSurface): Elements {
   const repo = el('span', 'ghb-repo', '读取中…')
   repo.title = '当前工作区仓库'
 
+  const pinned = el('span', 'ghb-pinned', '已固定仓库')
+  pinned.hidden = true
+  pinned.title = '设置里的仓库覆盖正在生效'
+  const follow = el('button', 'ghb-follow', '跟随工作区')
+  follow.type = 'button'
+  follow.hidden = true
+  follow.title = '清空仓库覆盖，回到当前工作区'
+
   const toggleLabel = el('label', 'ghb-toggle')
   const showClosed = el('input', 'ghb-toggle-input')
   showClosed.type = 'checkbox'
@@ -104,7 +118,7 @@ function buildShell(root: HTMLElement, surface: BoardSurface): Elements {
   refresh.type = 'button'
   refresh.setAttribute('aria-label', '刷新')
 
-  header.append(heading, switches, demo, repo, toggleLabel, refresh)
+  header.append(heading, switches, demo, repo, pinned, follow, toggleLabel, refresh)
 
   const body = el('main', 'ghb-body')
   body.setAttribute('aria-live', 'polite')
@@ -113,6 +127,8 @@ function buildShell(root: HTMLElement, surface: BoardSurface): Elements {
   return {
     root,
     repo,
+    pinned,
+    follow,
     demo,
     refresh,
     showClosed,
@@ -152,6 +168,10 @@ function formatTime(iso: string): string {
       ? { hour: '2-digit', minute: '2-digit' }
       : { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }
   )
+}
+
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
 }
 
 function errorSummary(error: BoardError): string {
@@ -220,6 +240,13 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
   let paintAbort: AbortController | null = null
   // Focus pinned by `board.setUiState` (screenshots) or the last session; applied once.
   let pinnedFocus: Record<BoardView, number | null> = { issue: null, pr: null }
+  // Workspace following: the panel re-resolves its repo when the focused workspace changes.
+  let overrideRepo = ''
+  let currentWorkspaceId: string | null = null
+  // The first `workspace.changed` payload is the current context, not a switch.
+  let workspaceCalibrated = false
+  let workspaceSeq = 0
+  let pendingLoad: LoadRequest | null = null
   const subscriptions: { dispose(): void }[] = []
   let cleaned = false
 
@@ -236,6 +263,7 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
   elements.viewButtons.pr.addEventListener('click', () => chooseView('pr'))
   elements.layoutButtons.tree.addEventListener('click', () => chooseLayout('tree'))
   elements.layoutButtons.focus.addEventListener('click', () => chooseLayout('focus'))
+  elements.follow.addEventListener('click', () => void unfixRepo())
 
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') startTimer()
@@ -248,6 +276,14 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
       void load({ refresh: true })
     })
   )
+  if (options.surface === 'panel') {
+    // The editor belongs to the file's workspace, so only the panel follows focus.
+    subscriptions.push(
+      orca.on('workspace.changed', (payload) => {
+        void onWorkspaceChanged(payload?.context ?? null)
+      })
+    )
+  }
   subscriptions.push(
     orca.storage.onDidChange((change) => {
       // Demo mode can be flipped from elsewhere (the screenshot flow writes the same key).
@@ -264,11 +300,11 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
         void syncShowClosed().then(() => load())
         return
       }
-      if (
-        change.key === 'githubToken' ||
-        change.key === 'allowGhToken' ||
-        change.key === 'repoOverride'
-      ) {
+      if (change.key === 'repoOverride') {
+        void applyOverrideChange()
+        return
+      }
+      if (change.key === 'githubToken' || change.key === 'allowGhToken') {
         void load({ refresh: true })
       }
     })
@@ -288,6 +324,8 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
   async function start(): Promise<void> {
     await syncShowClosed()
     refreshMs = await readRefreshIntervalMs()
+    overrideRepo = await readOverrideSetting()
+    renderPinned()
 
     // Restore the active view, the layout remembered per view and any pinned focus.
     const chosenView = state.view
@@ -312,6 +350,69 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
       showClosed = false
     }
     elements.showClosed.checked = showClosed
+  }
+
+  async function readOverrideSetting(): Promise<string> {
+    try {
+      const value = await orca.settings.get('repoOverride')
+      return typeof value === 'string' ? value.trim() : ''
+    } catch {
+      return ''
+    }
+  }
+
+  /** Shows the pin marker and its way back to following the workspace. */
+  function renderPinned(): void {
+    const pinned = overrideRepo !== ''
+    elements.pinned.hidden = !pinned
+    elements.follow.hidden = !pinned
+  }
+
+  async function unfixRepo(): Promise<void> {
+    elements.follow.disabled = true
+    try {
+      await orca.settings.set('repoOverride', '')
+      overrideRepo = ''
+      renderPinned()
+      await load({ reset: true })
+    } catch (error) {
+      elements.follow.title = `无法清空仓库覆盖：${messageOf(error)}`
+    } finally {
+      elements.follow.disabled = false
+    }
+  }
+
+  async function applyOverrideChange(): Promise<void> {
+    // An override pins the repo; it must also take effect when it is cleared.
+    overrideRepo = await readOverrideSetting()
+    renderPinned()
+    await load({ reset: true })
+  }
+
+  /**
+   * Calibrates on the first event (the current context), then reloads only when the
+   * focused workspace actually changes and no override is pinning the repo.
+   */
+  async function onWorkspaceChanged(context: { workspaceId?: string } | null): Promise<void> {
+    const nextId = context?.workspaceId ?? null
+    if (!workspaceCalibrated) {
+      workspaceCalibrated = true
+      currentWorkspaceId = nextId
+      return
+    }
+
+    // The async settings read can outlive a later event, so only the newest wins.
+    const seq = ++workspaceSeq
+    const override = await readOverrideSetting()
+    if (seq !== workspaceSeq) return
+    overrideRepo = override
+    renderPinned()
+
+    const previousId = currentWorkspaceId
+    currentWorkspaceId = nextId
+    if (shouldFollowWorkspace(previousId, nextId, override)) {
+      await load({ reset: true })
+    }
   }
 
   /** `refreshIntervalMinutes`, clamped to at least one minute; five when unreadable. */
@@ -543,10 +644,32 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
     return host
   }
 
-  async function load(request: { refresh?: boolean } = {}): Promise<void> {
-    if (busy) return
+  async function load(request: LoadRequest = {}): Promise<void> {
+    if (busy) {
+      // A workspace switch during an in-flight request must not be lost.
+      pendingLoad = request
+      return
+    }
     setBusy(true)
+    if (request.reset) {
+      // Do not keep the old workspace's board (or its repo) under a new workspace.
+      current = null
+      paintAbort?.abort()
+      paintAbort = null
+      showLoading(elements)
+    }
 
+    try {
+      await loadNow(request)
+    } finally {
+      setBusy(false)
+      const next = pendingLoad
+      pendingLoad = null
+      if (next) void load(next)
+    }
+  }
+
+  async function loadNow(request: LoadRequest): Promise<void> {
     let result: BoardResult
     try {
       result = await orca.plugin.request('board.get', {
@@ -556,7 +679,7 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
     } catch (error) {
       const failure: BoardError = {
         code: 'unknown',
-        message: error instanceof Error ? error.message : String(error)
+        message: messageOf(error)
       }
       if (current) {
         current = markStale(current, failure)
@@ -567,8 +690,6 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
         showError(elements, failure, retry)
       }
       return
-    } finally {
-      setBusy(false)
     }
 
     if (result.ok) {
