@@ -2,7 +2,13 @@ import type { OrcaWorkerApi } from 'orca/worker'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import '../protocol.ts'
-import { VIEW_ACTIVE_KEY, VIEW_FOCUS_KEYS, VIEW_LAYOUT_KEYS } from '../storage-keys.ts'
+import {
+  VIEW_ACTIVE_KEY,
+  VIEW_FOCUS_KEYS,
+  VIEW_ISSUE_LINES_KEY,
+  VIEW_ISSUE_PINNED_KEY,
+  VIEW_LAYOUT_KEYS
+} from '../storage-keys.ts'
 import { resolveToken } from './auth.ts'
 import { buildModel } from './build.ts'
 import { cacheMode, cacheTtlMs, isFresh, readCache, writeCache } from './cache.ts'
@@ -115,6 +121,18 @@ export default function activate(orca: OrcaWorkerApi): void {
     }
     if (typeof input?.focus?.pr === 'number') {
       await orca.storage.set(VIEW_FOCUS_KEYS.pr, input.focus.pr)
+    }
+    if (typeof input?.issueLines === 'boolean') {
+      await orca.storage.set(VIEW_ISSUE_LINES_KEY, input.issueLines)
+    }
+    if (input?.issuePinned === null) {
+      await orca.storage.set(VIEW_ISSUE_PINNED_KEY, null)
+    } else if (
+      typeof input?.issuePinned === 'number' &&
+      Number.isInteger(input.issuePinned) &&
+      input.issuePinned > 0
+    ) {
+      await orca.storage.set(VIEW_ISSUE_PINNED_KEY, input.issuePinned)
     }
     return { ok: true }
   })

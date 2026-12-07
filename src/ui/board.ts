@@ -7,7 +7,7 @@ import {
   normalizeIssueFocus,
   renderIssueFocus
 } from './issue-focus.ts'
-import { renderIssueView } from './issues.ts'
+import { renderIssueView, WIDE_WIDTH } from './issues.ts'
 import { renderPrView, type PrViewState } from './prs.ts'
 import { followTheme, installFrameStyles } from './styles.ts'
 import { shouldFollowWorkspace } from './workspace-follow.ts'
@@ -20,7 +20,11 @@ import {
   jumpToPr,
   loadStoredViewState,
   saveActiveView,
+  saveIssueLines,
+  saveIssuePinned,
   saveLayout,
+  setIssueLines,
+  setIssuePinned,
   switchLayout,
   switchView,
   type BoardLayout,
@@ -42,6 +46,8 @@ type Elements = {
   demo: HTMLElement
   refresh: HTMLButtonElement
   showClosed: HTMLInputElement
+  issueLinesLabel: HTMLLabelElement
+  issueLines: HTMLInputElement
   body: HTMLElement
   viewButtons: Record<BoardView, HTMLButtonElement>
   layoutButtons: Record<BoardLayout, HTMLButtonElement>
@@ -109,6 +115,14 @@ function buildShell(root: HTMLElement, surface: BoardSurface): Elements {
   follow.hidden = true
   follow.title = '清空仓库覆盖，回到当前工作区'
 
+  const linesLabel = el('label', 'ghb-toggle ghb-lines-toggle')
+  const issueLines = el('input', 'ghb-toggle-input')
+  issueLines.type = 'checkbox'
+  issueLines.setAttribute('aria-label', '显示关系线')
+  linesLabel.append(issueLines, el('span', '', '显示关系线'))
+  linesLabel.title = '宽页依赖树：只画悬停或钉住那一行的入边和出边'
+  linesLabel.hidden = true
+
   const toggleLabel = el('label', 'ghb-toggle')
   const showClosed = el('input', 'ghb-toggle-input')
   showClosed.type = 'checkbox'
@@ -118,7 +132,17 @@ function buildShell(root: HTMLElement, surface: BoardSurface): Elements {
   refresh.type = 'button'
   refresh.setAttribute('aria-label', '刷新')
 
-  header.append(heading, switches, demo, repo, pinned, follow, toggleLabel, refresh)
+  header.append(
+    heading,
+    switches,
+    demo,
+    repo,
+    pinned,
+    follow,
+    linesLabel,
+    toggleLabel,
+    refresh
+  )
 
   const body = el('main', 'ghb-body')
   body.setAttribute('aria-live', 'polite')
@@ -132,13 +156,16 @@ function buildShell(root: HTMLElement, surface: BoardSurface): Elements {
     demo,
     refresh,
     showClosed,
+    issueLinesLabel: linesLabel,
+    issueLines,
     body,
     viewButtons: view.buttons,
     layoutButtons: layout.buttons
   }
 }
 
-function renderControls(elements: Elements, state: BoardViewState): void {
+/** `wide` decides whether the wide-only Issue tree option is offered at all. */
+function renderControls(elements: Elements, state: BoardViewState, wide: boolean): void {
   for (const view of ['issue', 'pr'] as const) {
     elements.viewButtons[view].setAttribute(
       'aria-pressed',
@@ -152,6 +179,12 @@ function renderControls(elements: Elements, state: BoardViewState): void {
       layout === name ? 'true' : 'false'
     )
   }
+
+  // The relation-line toggle only exists on the wide Issue dependency tree;
+  // narrow columns and the other views stay chip-only.
+  const offered = wide && state.view === 'issue' && state.layouts.issue === 'tree'
+  elements.issueLinesLabel.hidden = !offered
+  elements.issueLines.checked = state.issueLines
 }
 
 function showLoading(elements: Elements): void {
@@ -224,8 +257,11 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
   const elements = buildShell(root, options.surface)
   showLoading(elements)
 
+  // Wide-page measurement for the line toggle; the issue tree measures the same
+  // body width independently, so both agree on the 900px breakpoint.
+  let wide = document.body.clientWidth >= WIDE_WIDTH
   let state = emptyViewState()
-  renderControls(elements, state)
+  renderControls(elements, state, wide)
 
   let current: BoardModel | null = null
   let showClosed = false
@@ -262,7 +298,39 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
   elements.viewButtons.pr.addEventListener('click', () => chooseView('pr'))
   elements.layoutButtons.tree.addEventListener('click', () => chooseLayout('tree'))
   elements.layoutButtons.focus.addEventListener('click', () => chooseLayout('focus'))
+  elements.issueLines.addEventListener('change', () => {
+    const on = elements.issueLines.checked
+    const previous = state.issueLines
+    state = setIssueLines(state, on)
+    renderControls(elements, state, wide)
+    if (state.issueLines !== previous) {
+      // Knowing the toggle changed needs no new GitHub data: only the drawn lines change.
+      void saveIssueLines(orca.storage, state.issueLines).catch(() => {})
+      if (!state.issueLines) persistPin(null)
+    }
+    if (current) paintBody()
+  })
   elements.follow.addEventListener('click', () => void unfixRepo())
+
+  // The wide flag follows the frame width; only the toggle's visibility depends on it.
+  if (typeof ResizeObserver === 'function') {
+    let scheduled = false
+    const widthObserver = new ResizeObserver(() => {
+      if (scheduled) return
+      scheduled = true
+      const fire = (): void => {
+        scheduled = false
+        const next = document.body.clientWidth >= WIDE_WIDTH
+        if (next === wide) return
+        wide = next
+        renderControls(elements, state, wide)
+      }
+      if (typeof requestAnimationFrame === 'function') requestAnimationFrame(fire)
+      else queueMicrotask(fire)
+    })
+    widthObserver.observe(document.body)
+    subscriptions.push({ dispose: () => widthObserver.disconnect() })
+  }
 
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') startTimer()
@@ -323,17 +391,20 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
     overrideRepo = await readOverrideSetting()
     renderPinned()
 
-    // Restore the active view, the layout remembered per view and any pinned focus.
+    // Restore the active view, per-view layouts, pinned focus, and the Issue line state.
     const chosenView = state.view
     try {
       const stored = await loadStoredViewState(orca.storage)
-      state = emptyViewState(stored.layouts)
+      state = emptyViewState(stored.layouts, {
+        issueLines: stored.issueLines,
+        issuePinned: stored.issuePinned
+      })
       state = switchView(state, stored.view ?? chosenView)
       pinnedFocus = stored.focus
     } catch {
       state = emptyViewState()
     }
-    renderControls(elements, state)
+    renderControls(elements, state, wide)
 
     startTimer()
     await load({ refresh: true })
@@ -473,7 +544,7 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
   function chooseView(view: BoardView): void {
     const changed = state.view !== view
     state = switchView(state, view)
-    renderControls(elements, state)
+    renderControls(elements, state, wide)
     if (changed) persistActiveView()
     if (current) paintBody()
   }
@@ -481,7 +552,7 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
   function chooseLayout(layout: BoardLayout): void {
     const previous = state.layouts[state.view]
     state = switchLayout(state, layout)
-    renderControls(elements, state)
+    renderControls(elements, state, wide)
     if (state.layouts[state.view] !== previous) persistLayout()
     if (current) paintBody()
   }
@@ -504,6 +575,15 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
     }
   }
 
+  /** Remembers (or clears) the pinned line row; the view already shows the change. */
+  function persistPin(number: number | null): void {
+    try {
+      void saveIssuePinned(orca.storage, number).catch(() => {})
+    } catch {
+      // Storage is best effort; the pin still holds for this session.
+    }
+  }
+
   /** Applies the focus pinned before the first model, then forgets it. */
   function applyPinnedFocus(model: BoardModel): void {
     const issue = pinnedFocus.issue
@@ -515,6 +595,16 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
       state = { ...state, prFocus: { focus: pr, history: [pr] } }
     }
     pinnedFocus = { issue: null, pr: null }
+
+    // A pin on an issue that is filtered out (closed, changed repo) would have no
+    // row to draw beside; drop it rather than restore an invisible state.
+    if (
+      state.issuePinned !== null &&
+      !model.issues.some((node) => node.number === state.issuePinned)
+    ) {
+      state = setIssuePinned(state, null)
+      persistPin(null)
+    }
   }
 
   /** Cross-view chip jump: same model, no request; a filtered-out target gets a hint. */
@@ -534,7 +624,7 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
     jumpNotice = null
     const previousView = state.view
     state = outcome.state
-    renderControls(elements, state)
+    renderControls(elements, state, wide)
     if (state.view !== previousView) persistActiveView()
     persistLayout()
     paintBody()
@@ -576,7 +666,7 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
     const signal = paintAbort.signal
 
     state = { ...state, issueFocus: normalizeIssueFocus(model, state.issueFocus) }
-    renderControls(elements, state)
+    renderControls(elements, state, wide)
 
     const children: HTMLElement[] = []
     if (model.stale) children.push(staleBanner(model, retry))
@@ -620,11 +710,18 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
       surface,
       showClosed,
       signal,
+      lines: state.issueLines,
+      pinned: state.issuePinned,
+      onPinChange: (number) => {
+        // Pin changes repaint only the lines inside the view; keep the model and no request.
+        state = setIssuePinned(state, number)
+        persistPin(number)
+      },
       onFocus: (number) => {
         state = focusItem(state, model, { kind: 'issue', number })
         state = switchLayout(state, 'focus')
         persistLayout()
-        renderControls(elements, state)
+        renderControls(elements, state, wide)
         paintBody()
       },
       onPrChip: (number) => jump('pr', number)
@@ -644,7 +741,7 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
         state = switchLayout(state, prState.layout)
         persistLayout()
       }
-      renderControls(elements, state)
+      renderControls(elements, state, wide)
       paintBody()
     }
 

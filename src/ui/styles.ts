@@ -661,6 +661,11 @@ export const STYLES = `
     accent-color: var(--ghb-ok-strong);
   }
 
+  /* The toggle keeps inline-flex when shown; hidden must still win below 900px. */
+  .ghb-lines-toggle[hidden] {
+    display: none;
+  }
+
   .ghb-tree {
     position: relative;
   }
@@ -1078,6 +1083,123 @@ export const STYLES = `
 
   .ghb-issue-view[data-narrow="true"] .ghb-issue-title-line {
     gap: 5px;
+  }
+
+  /* Wide-page relation lines (B): the left gutter exists only while the toggle is
+     on and the page is wide, so the default tree keeps its width. */
+  .ghb-issue-view[data-lines="true"][data-wide="true"] .ghb-issue-row {
+    padding-left: calc(76px + var(--depth, 0) * 16px);
+  }
+
+  .ghb-tree-layer {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    z-index: 6;
+    overflow: visible;
+  }
+
+  .ghb-line-edge {
+    fill: none;
+    stroke-width: 1.6;
+    stroke-linecap: round;
+  }
+
+  .ghb-line-in {
+    stroke: var(--ghb-danger);
+  }
+
+  .ghb-line-out {
+    stroke: var(--ghb-accent);
+  }
+
+  .ghb-line-arrow-in {
+    fill: var(--ghb-danger);
+  }
+
+  .ghb-line-arrow-out {
+    fill: var(--ghb-accent);
+  }
+
+  .ghb-line-badge rect {
+    stroke-width: 1;
+  }
+
+  .ghb-line-badge text {
+    font: 600 8.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    text-anchor: middle;
+    dominant-baseline: central;
+  }
+
+  .ghb-line-badge-in rect {
+    fill: var(--ghb-surface);
+    stroke: var(--ghb-danger-border);
+  }
+
+  .ghb-line-badge-in text {
+    fill: var(--ghb-danger);
+  }
+
+  .ghb-line-badge-out rect {
+    fill: var(--ghb-surface);
+    stroke: var(--ghb-accent-border);
+  }
+
+  .ghb-line-badge-out text {
+    fill: var(--ghb-accent);
+  }
+
+  .ghb-line-badge-self rect {
+    fill: var(--ghb-surface);
+    stroke: var(--ghb-line);
+  }
+
+  .ghb-line-badge-self text {
+    fill: var(--ghb-muted);
+  }
+
+  /* The wide-only pin belongs to the row's end; narrow columns never show it. */
+  .ghb-pin-btn {
+    display: none;
+    flex: none;
+    align-items: center;
+    height: 18px;
+    padding: 0 6px;
+    border: 1px solid var(--ghb-line);
+    border-radius: 4px;
+    background: transparent;
+    color: var(--ghb-muted);
+    font: inherit;
+    font-size: 9.5px;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+
+  .ghb-issue-view[data-wide="true"] .ghb-pin-btn {
+    display: inline-flex;
+  }
+
+  .ghb-pin-btn:hover {
+    border-color: var(--ghb-accent-border);
+    color: var(--ghb-accent);
+  }
+
+  .ghb-pin-btn[aria-pressed="true"] {
+    border-color: var(--ghb-accent-border);
+    background: var(--ghb-accent-bg);
+    color: var(--ghb-accent);
+  }
+
+  .ghb-pin-btn:focus-visible {
+    outline: 2px solid var(--ghb-accent-3);
+    outline-offset: 1px;
+  }
+
+  .ghb-issue-row[data-pinned="true"] {
+    outline: 1.5px solid var(--ghb-accent);
+    outline-offset: -1.5px;
   }
 
   /* --- PR dependency tree (T5) --- */
