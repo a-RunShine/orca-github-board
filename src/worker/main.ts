@@ -4,9 +4,10 @@ import { join } from 'node:path'
 import '../protocol.ts'
 import { resolveToken } from './auth.ts'
 import { buildModel } from './build.ts'
+import { cacheMode, cacheTtlMs, isFresh, readCache, writeCache } from './cache.ts'
 import { messageOf } from './errors.ts'
 import { fetchGitHubData } from './github.ts'
-import type { BoardError } from './model.ts'
+import type { BoardError, BoardResult } from './model.ts'
 import { placeholderModel } from './model.ts'
 import { readWorkspace, resolveRepo } from './repo.ts'
 
@@ -30,26 +31,38 @@ export default function activate(orca: OrcaWorkerApi): void {
         return { ok: true, model: placeholderModel(resolved.repo, true) }
       }
 
-      const auth = await resolveToken(orca)
-      if (!auth.ok) return auth
-
       const includeClosed = input?.includeClosed === true
+      const mode = cacheMode(includeClosed)
+      const cached = await readCache(orca, resolved.repo, mode)
+
+      if (input?.refresh !== true && cached && isFresh(cached, await cacheTtlMs(orca))) {
+        return { ok: true, model: { ...cached.model, stale: false } }
+      }
+
+      // Any failure past this point falls back to the last good model instead of blanking it.
+      const fallback = (error: BoardError): BoardResult =>
+        cached
+          ? { ok: true, model: { ...cached.model, stale: true, lastError: staleError(error) } }
+          : { ok: false, error }
+
+      const auth = await resolveToken(orca)
+      if (!auth.ok) return fallback(auth.error)
+
       const fetched = await fetchGitHubData({
         repo: resolved.repo,
         token: auth.token,
         includeClosed,
         signal: context?.signal
       })
-      if (!fetched.ok) return fetched
+      if (!fetched.ok) return fallback(fetched.error)
 
-      return {
-        ok: true,
-        model: buildModel({
-          ...fetched.data,
-          repo: resolved.repo,
-          includeClosed
-        })
-      }
+      const model = buildModel({
+        ...fetched.data,
+        repo: resolved.repo,
+        includeClosed
+      })
+      await writeCache(orca, resolved.repo, mode, { model, fetchedAt: model.fetchedAt })
+      return { ok: true, model }
     } catch (error) {
       return {
         ok: false,
@@ -84,6 +97,22 @@ export default function activate(orca: OrcaWorkerApi): void {
     }
     return { ok: true, path: POINTER_RELATIVE_PATH }
   })
+}
+
+/** The model's `lastError` has no retry field, so a rate-limit wait is folded into its text. */
+function staleError(error: BoardError): { code: BoardError['code']; message: string } {
+  if (error.code === 'rate_limited' && error.retryAfterMs !== undefined) {
+    return {
+      code: error.code,
+      message: `${error.message}约 ${formatWait(error.retryAfterMs)}后重试。`
+    }
+  }
+  return { code: error.code, message: error.message }
+}
+
+function formatWait(ms: number): string {
+  const seconds = Math.max(0, Math.ceil(ms / 1000))
+  return seconds < 60 ? `${seconds} 秒` : `${Math.ceil(seconds / 60)} 分钟`
 }
 
 async function readDemoFlag(orca: OrcaWorkerApi): Promise<boolean> {
