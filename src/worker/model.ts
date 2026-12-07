@@ -20,6 +20,10 @@ export type IssueNode = {
   subIssueProgress?: { done: number; total: number }
   blockedBy: number[]
   blocking: number[]
+  /** Cross-repository blockers as `owner/repo#N` chips; never fetched or expanded. */
+  crossRepoBlockedBy?: string[]
+  /** Cross-repository issues this one blocks, as `owner/repo#N` chips. */
+  crossRepoBlocking?: string[]
   duplicateOf: number | null
   relatesTo: number[]
   closedByPrs: number[]

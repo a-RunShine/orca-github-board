@@ -140,7 +140,7 @@ export function demoRawData(): RawGitHubData {
       assignees: { nodes: [PEOPLE.zhou] },
       labels: { nodes: [LABELS.area, LABELS.bug] },
       parent: same(101),
-      blockedBy: { nodes: [same(102)] },
+      blockedBy: { nodes: [same(102), ref(21, 'infra-org', 'gateway')] },
       closedByPullRequestsReferences: { nodes: [{ number: 202, state: 'OPEN' }] },
       updatedAt: '2026-12-04T11:05:00Z'
     }),
@@ -185,7 +185,7 @@ export function demoRawData(): RawGitHubData {
       assignees: { nodes: [PEOPLE.lin] },
       labels: { nodes: [LABELS.area, LABELS.perf] },
       parent: same(105),
-      blocking: { nodes: [same(109)] },
+      blocking: { nodes: [same(109), ref(44, 'design-org', 'handoff')] },
       closedByPullRequestsReferences: {
         nodes: [
           { number: 204, state: 'OPEN' },

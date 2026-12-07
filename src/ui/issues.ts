@@ -1,6 +1,6 @@
-import type { BoardModel, IssueGroup, IssueNode, RelationEdge } from '../worker/model.ts'
+import type { BoardModel, IssueGroup, IssueNode } from '../worker/model.ts'
 import type { BoardSurface } from './board.ts'
-import { element, round, svgElement, svgPath } from './dom.ts'
+import { element } from './dom.ts'
 import { ISSUE_WORK_STATE_LABELS, issueEmptyText } from './labels.ts'
 
 export type IssueViewOptions = {
@@ -15,11 +15,21 @@ export type IssueViewOptions = {
 
 const NARROW_WIDTH = 480
 
-let markerSequence = 0
+/** A direct relation from one issue to another, as shown by the inline chips. */
+type RelationKind = 'in' | 'out' | 'duplicate' | 'related'
+
+type RelationIndex = Map<number, Map<number, RelationKind>>
+
+type RowInteractions = {
+  hover(number: number | null): void
+  focus(number: number | null): void
+  /** Scrolls to a row and highlights it; a hidden target opens on GitHub instead. */
+  jump(number: number): void
+}
 
 /**
  * Renders the issue dependency tree: grouped by epic / parent issue, children
- * indented, blocking arrows between rows, dashed duplicate / related links.
+ * indented. Relations stay local to each row as chips; there are no global lines.
  */
 export function renderIssueView(model: BoardModel, options: IssueViewOptions): HTMLElement {
   const view = element('div', 'ghb-issue-view')
@@ -39,68 +49,49 @@ export function renderIssueView(model: BoardModel, options: IssueViewOptions): H
 
   const tree = element('div', 'ghb-tree')
   const content = element('div', 'ghb-tree-content')
+  const interactions = createRowInteractions(content, model)
 
   const byNumber = new Map(model.issues.map((issue) => [issue.number, issue]))
   const grouped = new Set<number>()
   for (const group of model.issueGroups) {
-    content.append(renderGroup(group, byNumber, model, grouped, options))
+    content.append(renderGroup(group, byNumber, model, grouped, options, interactions))
   }
 
   const leftovers = model.issues.filter((issue) => !grouped.has(issue.number))
   if (leftovers.length > 0) {
-    content.append(renderLeftovers(leftovers, byNumber, model, grouped, options))
+    content.append(renderLeftovers(leftovers, byNumber, model, grouped, options, interactions))
   }
 
   if (model.issues.length === 0) {
     content.append(emptyState(model, options))
   }
 
-  const layer = svgElement('svg')
-  layer.classList.add('ghb-tree-layer')
-  layer.setAttribute('aria-hidden', 'true')
-  content.append(layer)
   tree.append(content)
   view.append(tree)
   view.append(
     element(
       'p',
       'ghb-issue-legend',
-      '实线箭头 = 阻塞（从阻塞方指向被阻塞方）· 虚线 = 重复 / 相关'
+      '红色 chip = 被 #x 阻塞 · 蓝色 chip = 阻塞 #x · 灰色 chip = 重复 / 相关 · 悬停或聚焦一行高亮相关行'
     )
   )
 
-  // Resize work runs in a frame, so a layout change it causes cannot feed back
-  // into the observer (the browser reports that as a ResizeObserver loop).
-  const deferred = (run: () => void): (() => void) => {
-    let scheduled = false
-    return () => {
-      if (scheduled) return
-      scheduled = true
-      const fire = (): void => {
-        scheduled = false
-        run()
-      }
-      if (typeof requestAnimationFrame === 'function') requestAnimationFrame(fire)
-      else queueMicrotask(fire)
-    }
-  }
-
-  const paint = deferred(() => paintEdges(layer, content, model))
-  paint()
-
-  if (typeof ResizeObserver === 'function') {
-    const observer = new ResizeObserver(paint)
-    observer.observe(content)
-    options.signal?.addEventListener('abort', () => observer.disconnect())
-  }
-
   // The narrow check watches the frame, the one box this render never mutates,
   // so flipping the layout cannot feed back into its own observation.
-  const narrow = deferred(() => {
-    if (!view.isConnected || view.clientWidth <= 0) return
-    const value = view.clientWidth < NARROW_WIDTH ? 'true' : 'false'
-    if (view.dataset.narrow !== value) view.dataset.narrow = value
-  })
+  let scheduled = false
+  const narrow = (): void => {
+    if (scheduled) return
+    scheduled = true
+    const fire = (): void => {
+      scheduled = false
+      if (!view.isConnected || view.clientWidth <= 0) return
+      const value = view.clientWidth < NARROW_WIDTH ? 'true' : 'false'
+      if (view.dataset.narrow !== value) view.dataset.narrow = value
+    }
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(fire)
+    else queueMicrotask(fire)
+  }
+
   if (typeof ResizeObserver === 'function') {
     const widthObserver = new ResizeObserver(narrow)
     widthObserver.observe(document.body)
@@ -116,7 +107,8 @@ function renderGroup(
   byNumber: Map<number, IssueNode>,
   model: BoardModel,
   grouped: Set<number>,
-  options: IssueViewOptions
+  options: IssueViewOptions,
+  interactions: RowInteractions
 ): HTMLElement {
   const section = element('section', 'ghb-issue-group')
   section.dataset.kind = group.kind
@@ -128,7 +120,7 @@ function renderGroup(
 
   if (rootIssue) {
     head.classList.add('ghb-issue-row', 'ghb-group-root')
-    fillIssueRow(head, rootIssue, 0, model, options)
+    fillIssueRow(head, rootIssue, 0, model, options, interactions)
     rowNumbers = group.issueNumbers.filter((number) => number !== rootIssue.number)
   } else {
     head.append(
@@ -144,7 +136,7 @@ function renderGroup(
     const issue = byNumber.get(number)
     if (!issue) continue
     const row = element('div', 'ghb-issue-row')
-    fillIssueRow(row, issue, depthOf(issue, byNumber), model, options)
+    fillIssueRow(row, issue, depthOf(issue, byNumber), model, options, interactions)
     rows.append(row)
   }
   if (rows.childElementCount > 0) section.append(rows)
@@ -157,7 +149,8 @@ function renderLeftovers(
   byNumber: Map<number, IssueNode>,
   model: BoardModel,
   grouped: Set<number>,
-  options: IssueViewOptions
+  options: IssueViewOptions,
+  interactions: RowInteractions
 ): HTMLElement {
   const section = element('section', 'ghb-issue-group')
   section.dataset.kind = 'orphan'
@@ -171,7 +164,7 @@ function renderLeftovers(
   const rows = element('div', 'ghb-issue-group-rows')
   for (const issue of issues) {
     const row = element('div', 'ghb-issue-row')
-    fillIssueRow(row, issue, depthOf(issue, byNumber), model, options)
+    fillIssueRow(row, issue, depthOf(issue, byNumber), model, options, interactions)
     rows.append(row)
     grouped.add(issue.number)
   }
@@ -194,7 +187,8 @@ function fillIssueRow(
   issue: IssueNode,
   depth: number,
   model: BoardModel,
-  options: IssueViewOptions
+  options: IssueViewOptions,
+  interactions: RowInteractions
 ): void {
   row.dataset.issue = String(issue.number)
   row.style.setProperty('--depth', String(depth))
@@ -215,18 +209,28 @@ function fillIssueRow(
     event.preventDefault()
     open()
   })
+  row.addEventListener('mouseenter', () => interactions.hover(issue.number))
+  row.addEventListener('mouseleave', () => interactions.hover(null))
+  row.addEventListener('focus', () => interactions.focus(issue.number))
+  row.addEventListener('blur', () => interactions.focus(null))
 
-  row.append(
-    element('span', 'ghb-issue-number', `#${issue.number}`),
-    element('span', 'ghb-issue-title', issue.title)
-  )
+  row.append(element('span', 'ghb-issue-number', `#${issue.number}`))
+
+  const main = element('div', 'ghb-issue-main')
+  const titleLine = element('div', 'ghb-issue-title-line')
+  titleLine.append(element('span', 'ghb-issue-title', issue.title))
 
   const labels = element('span', 'ghb-issue-labels')
   for (const label of issue.labels.slice(0, 3)) labels.append(labelChip(label.name, label.color))
   if (issue.labels.length > 3) {
     labels.append(element('span', 'ghb-label-more', `+${issue.labels.length - 3}`))
   }
-  row.append(labels)
+  if (labels.childElementCount > 0) titleLine.append(labels)
+  main.append(titleLine)
+
+  const relations = relationChips(issue, model, interactions)
+  if (relations) main.append(relations)
+  row.append(main)
 
   const state = element(
     'span',
@@ -267,7 +271,14 @@ function fillIssueRow(
     })
     tail.append(chip)
   }
+  // Cross-repository blockers were already rendered as relation chips above;
+  // the tail keeps the remaining cross-repository associations.
+  const relationCrossRefs = new Set([
+    ...(issue.crossRepoBlockedBy ?? []),
+    ...(issue.crossRepoBlocking ?? [])
+  ])
   for (const reference of issue.crossRepoRefs) {
+    if (relationCrossRefs.has(reference)) continue
     const chip = element('span', 'ghb-cross-chip', reference)
     chip.title = '跨仓库关联；不在本看板拉取或展开'
     tail.append(chip)
@@ -287,6 +298,89 @@ function fillIssueRow(
     })
     row.append(focusButton)
   }
+}
+
+/**
+ * The row's inline relation line: blockers, blocked issues, cross-repository
+ * blockers, then duplicate / related. Returns null when there is nothing to show.
+ */
+function relationChips(
+  issue: IssueNode,
+  model: BoardModel,
+  interactions: RowInteractions
+): HTMLElement | null {
+  const line = element('span', 'ghb-issue-rel')
+
+  const chip = (
+    className: string,
+    text: string,
+    title: string,
+    onClick: () => void
+  ): void => {
+    const node = element('button', `ghb-rel-chip ${className}`, text)
+    node.type = 'button'
+    node.title = title
+    node.setAttribute('aria-label', title)
+    node.addEventListener('click', (event) => {
+      event.stopPropagation()
+      onClick()
+    })
+    // Keep Enter / Space on the chip from also activating the row's open action.
+    node.addEventListener('keydown', (event) => {
+      event.stopPropagation()
+    })
+    line.append(node)
+  }
+
+  for (const number of issue.blockedBy) {
+    chip('ghb-rel-in', `被 #${number} 阻塞`, `#${number} 阻塞了本行；点击跳到 #${number}`, () =>
+      interactions.jump(number)
+    )
+  }
+  for (const number of issue.blocking) {
+    chip('ghb-rel-out', `阻塞 #${number}`, `本行阻塞 #${number}；点击跳到 #${number}`, () =>
+      interactions.jump(number)
+    )
+  }
+  for (const reference of issue.crossRepoBlockedBy ?? []) {
+    chip(
+      'ghb-rel-in ghb-rel-cross',
+      reference,
+      `被 ${reference} 阻塞（跨仓库）；点击在 GitHub 打开`,
+      () => openReference(reference, model)
+    )
+  }
+  for (const reference of issue.crossRepoBlocking ?? []) {
+    chip(
+      'ghb-rel-out ghb-rel-cross',
+      reference,
+      `本行阻塞 ${reference}（跨仓库）；点击在 GitHub 打开`,
+      () => openReference(reference, model)
+    )
+  }
+  if (issue.duplicateOf !== null) {
+    const number = issue.duplicateOf
+    chip('ghb-rel-soft', `重复 #${number}`, `与 #${number} 重复；点击跳到 #${number}`, () =>
+      interactions.jump(number)
+    )
+  }
+  for (const number of issue.relatesTo) {
+    chip('ghb-rel-soft', `相关 #${number}`, `与 #${number} 相关；点击跳到 #${number}`, () =>
+      interactions.jump(number)
+    )
+  }
+
+  return line.childElementCount > 0 ? line : null
+}
+
+/** `owner/repo#N` → the issue URL in that repository. A malformed ref does nothing. */
+function openReference(reference: string, model: BoardModel): void {
+  const hash = reference.lastIndexOf('#')
+  if (hash <= 0) return
+  const repo = reference.slice(0, hash)
+  const number = reference.slice(hash + 1)
+  if (!/^\d+$/.test(number)) return
+  void orca.shell?.openExternal(`https://github.com/${repo}/issues/${number}`)
 }
 
 function labelChip(name: string, color: string): HTMLElement {
@@ -326,89 +420,132 @@ function depthOf(issue: IssueNode, byNumber: Map<number, IssueNode>): number {
   return depth
 }
 
-// --- relation lines ---
+// --- local relation highlighting ---
 
-function paintEdges(layer: SVGSVGElement, content: HTMLElement, model: BoardModel): void {
-  const origin = content.getBoundingClientRect()
-  const width = Math.max(content.scrollWidth, content.clientWidth)
-  const height = Math.max(content.scrollHeight, content.clientHeight)
-  layer.setAttribute('viewBox', `0 0 ${width} ${height}`)
-  layer.setAttribute('width', String(width))
-  layer.setAttribute('height', String(height))
+/**
+ * Builds the symmetric neighbourhood of every visible issue: `in` / `out` for
+ * blocking either way, and `duplicate` / `related` for soft links. Structure
+ * (parent / children) is already visible as indentation and stays out of this.
+ */
+function buildRelationIndex(model: BoardModel): RelationIndex {
+  const visible = new Set(model.issues.map((issue) => issue.number))
+  const index: RelationIndex = new Map()
 
-  const rows = new Map<number, { top: number; height: number }>()
-  content.querySelectorAll<HTMLElement>('[data-issue]').forEach((row) => {
-    const number = Number(row.dataset.issue)
-    if (!Number.isFinite(number)) return
-    const rect = row.getBoundingClientRect()
-    rows.set(number, { top: rect.top - origin.top, height: rect.height })
-  })
-
-  const markerId = `ghb-arrow-${(markerSequence += 1)}`
-  const defs = svgElement('defs')
-  const marker = svgElement('marker')
-  marker.setAttribute('id', markerId)
-  marker.setAttribute('viewBox', '0 0 8 8')
-  marker.setAttribute('refX', '7')
-  marker.setAttribute('refY', '4')
-  marker.setAttribute('markerWidth', '6')
-  marker.setAttribute('markerHeight', '6')
-  marker.setAttribute('markerUnits', 'userSpaceOnUse')
-  marker.setAttribute('orient', 'auto')
-  const arrow = svgElement('path')
-  arrow.setAttribute('d', 'M 0.5 0.5 L 7.5 4 L 0.5 7.5 z')
-  arrow.setAttribute('class', 'ghb-arrow-head')
-  marker.append(arrow)
-  defs.append(marker)
-
-  const paths: SVGElement[] = [defs]
-  const blocks = model.edges.filter((edge) => edge.kind === 'blocks')
-  const soft = model.edges.filter(
-    (edge) => edge.kind === 'duplicate' || edge.kind === 'relates'
-  )
-
-  for (const edge of blocks) {
-    const path = relationPath(edge, rows, width, 'blocks')
-    if (!path) continue
-    path.setAttribute('marker-end', `url(#${markerId})`)
-    paths.push(path)
+  const set = (from: number, to: number, kind: RelationKind): void => {
+    if (from === to || !visible.has(from) || !visible.has(to)) return
+    let links = index.get(from)
+    if (!links) {
+      links = new Map()
+      index.set(from, links)
+    }
+    setRelation(links, to, kind)
   }
-  for (const edge of soft) {
-    const path = relationPath(edge, rows, width, 'soft')
-    if (!path) continue
-    const title = svgElement('title')
-    title.textContent = edge.kind === 'duplicate' ? '重复' : '相关'
-    path.append(title)
-    paths.push(path)
+  const link = (from: number, to: number, kind: RelationKind): void => {
+    set(from, to, kind)
+    set(to, from, opposite(kind))
   }
 
-  layer.replaceChildren(...paths)
+  // Blocking first, so a hard relation wins over a soft link on the same pair.
+  for (const issue of model.issues) {
+    for (const number of issue.blockedBy) link(issue.number, number, 'in')
+    for (const number of issue.blocking) link(issue.number, number, 'out')
+  }
+  for (const issue of model.issues) {
+    if (issue.duplicateOf !== null) link(issue.number, issue.duplicateOf, 'duplicate')
+    for (const number of issue.relatesTo) link(issue.number, number, 'related')
+  }
+  return index
 }
 
-function relationPath(
-  edge: RelationEdge,
-  rows: Map<number, { top: number; height: number }>,
-  width: number,
-  style: 'blocks' | 'soft'
-): SVGPathElement | null {
-  const from = rows.get(edge.from)
-  const to = rows.get(edge.to)
-  if (!from || !to || edge.from === edge.to) return null
-  const start = from.top + from.height / 2
-  const end = to.top + to.height / 2
-  if (Math.abs(end - start) < 2) return null
-
-  if (style === 'blocks') {
-    // Runs down the left gutter, pointing at the blocked issue.
-    return svgPath(
-      `M 20 ${round(start)} C 4 ${round(start)}, 4 ${round(end)}, 20 ${round(end)}`,
-      'ghb-edge-blocks'
-    )
+function setRelation(
+  links: Map<number, RelationKind>,
+  to: number,
+  kind: RelationKind
+): void {
+  const existing = links.get(to)
+  if (existing === undefined) {
+    links.set(to, kind)
+    return
   }
-  // Dashed bracket on the right edge for duplicate / related links.
-  const x = Math.max(24, width - 12)
-  return svgPath(
-    `M ${round(x)} ${round(start)} C ${round(width - 1)} ${round(start)}, ${round(width - 1)} ${round(end)}, ${round(x)} ${round(end)}`,
-    'ghb-edge-soft'
-  )
+  const hard = (value: RelationKind): boolean => value === 'in' || value === 'out'
+  if (hard(existing) && !hard(kind)) return
+  links.set(to, kind)
+}
+
+function opposite(kind: RelationKind): RelationKind {
+  if (kind === 'in') return 'out'
+  if (kind === 'out') return 'in'
+  return kind
+}
+
+function createRowInteractions(content: HTMLElement, model: BoardModel): RowInteractions {
+  const index = buildRelationIndex(model)
+  let hovered: number | null = null
+  let focused: number | null = null
+
+  const apply = (): void => {
+    const active = hovered ?? focused
+    content.querySelectorAll<HTMLElement>('.ghb-issue-row').forEach((row) => {
+      const number = Number(row.dataset.issue)
+      if (active === null || !Number.isFinite(number)) {
+        delete row.dataset.active
+        delete row.dataset.related
+        delete row.dataset.relation
+        delete row.dataset.dim
+        return
+      }
+      if (number === active) {
+        row.dataset.active = 'true'
+        delete row.dataset.related
+        delete row.dataset.relation
+        delete row.dataset.dim
+        return
+      }
+      delete row.dataset.active
+      const relation = index.get(active)?.get(number)
+      if (relation) {
+        row.dataset.related = 'true'
+        row.dataset.relation = relation
+        delete row.dataset.dim
+      } else {
+        row.dataset.dim = 'true'
+        delete row.dataset.related
+        delete row.dataset.relation
+      }
+    })
+  }
+
+  const jump = (number: number): void => {
+    const row = content.querySelector<HTMLElement>(`.ghb-issue-row[data-issue="${number}"]`)
+    if (!row) {
+      // Filtered out of this view: the chip still opens the issue on GitHub.
+      void orca.shell?.openExternal(`${model.repo.url}/issues/${number}`)
+      return
+    }
+    // The pointer often stays over the source row; drop its hover so the target wins.
+    hovered = null
+    row.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+    row.classList.remove('ghb-flash')
+    // Read a layout property so the class re-add restarts the animation.
+    void row.offsetWidth
+    row.classList.add('ghb-flash')
+    setTimeout(() => row.classList.remove('ghb-flash'), 1200)
+    focused = number
+    row.focus({ preventScroll: true })
+    apply()
+  }
+
+  return {
+    hover(number) {
+      if (hovered === number) return
+      hovered = number
+      apply()
+    },
+    focus(number) {
+      if (focused === number) return
+      focused = number
+      apply()
+    },
+    jump
+  }
 }
