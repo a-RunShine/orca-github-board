@@ -7,6 +7,7 @@ import type {
 } from './github.ts'
 import type {
   BoardModel,
+  FocusNeighborhood,
   IssueGroup,
   IssueNode,
   IssueWorkState,
@@ -22,6 +23,7 @@ export type BuildInput = RawGitHubData & {
   repo: RepoRef
   includeClosed: boolean
   fetchedAt?: string
+  currentBranch?: string
 }
 
 /** Issue numbers pointing at each parent, in display order (subIssues first, then number). */
@@ -59,13 +61,14 @@ export function buildModel(input: BuildInput): BoardModel {
     repo: input.repo,
     fetchedAt: input.fetchedAt ?? new Date().toISOString(),
     stale: false,
+    ...(input.currentBranch ? { currentBranch: input.currentBranch } : {}),
     issues,
     prs,
     issueGroups: buildIssueGroups(visibleIssues, index),
     prGroups: buildPrGroups(prs),
     edges: [...buildIssueEdges(input.issues, visibleNumbers, repoFullName), ...buildPrEdges(prs)],
     issueFocus: {},
-    prFocus: {},
+    prFocus: buildPrFocus(prs),
     counts: {
       openIssues,
       openPrs,
@@ -500,6 +503,69 @@ function buildPrEdges(prs: PrNode[]): RelationEdge[] {
 
 function pairKey(a: number, b: number): string {
   return a < b ? `${a}-${b}` : `${b}-${a}`
+}
+
+/**
+ * Each PR's focus neighbourhood: the base PR upstream, stacked and same-issue
+ * PRs downstream, closed issues as the tail. Only visible PR numbers enter the
+ * upstream/downstream lists; issues stay in the tail.
+ */
+function buildPrFocus(prs: PrNode[]): Record<string, FocusNeighborhood> {
+  const byNumber = new Map(prs.map((node) => [node.number, node]))
+  const focus: Record<string, FocusNeighborhood> = {}
+
+  for (const node of prs) {
+    const upstream = basePrOf(node, prs, byNumber)
+    const downstream: number[] = []
+
+    for (const number of stackedChildrenOf(node, prs, byNumber)) pushUnique(downstream, number)
+    for (const number of node.sameIssuePrs) {
+      if (number === upstream || downstream.includes(number)) continue
+      if (byNumber.has(number)) pushUnique(downstream, number)
+    }
+
+    focus[String(node.number)] = {
+      focus: node.number,
+      upstream: upstream === null ? [] : [upstream],
+      downstream,
+      tail: unique(node.closesIssues)
+    }
+  }
+  return focus
+}
+
+/** The PR this one is based on: the previous stack entry, or the base/head chain. */
+function basePrOf(
+  node: PrNode,
+  prs: PrNode[],
+  byNumber: Map<number, PrNode>
+): number | null {
+  if (node.stack) {
+    const at = node.stack.indexOf(node.number)
+    const previous = at > 0 ? node.stack[at - 1] : undefined
+    return previous !== undefined && byNumber.has(previous) ? previous : null
+  }
+  const candidates = prs
+    .filter((other) => other.number !== node.number && other.headRef === node.baseRef)
+    .sort((a, b) => a.number - b.number)
+  return candidates.length === 1 ? candidates[0].number : null
+}
+
+/** PRs stacked directly on top of this one, in stable number order. */
+function stackedChildrenOf(
+  node: PrNode,
+  prs: PrNode[],
+  byNumber: Map<number, PrNode>
+): number[] {
+  if (node.stack) {
+    const at = node.stack.indexOf(node.number)
+    if (at < 0) return []
+    return node.stack.slice(at + 1).filter((number) => byNumber.has(number))
+  }
+  return prs
+    .filter((other) => other.number !== node.number && other.baseRef === node.headRef)
+    .sort((a, b) => a.number - b.number)
+    .map((other) => other.number)
 }
 
 function prStatus(pr: RawPullRequest): PrStatus {

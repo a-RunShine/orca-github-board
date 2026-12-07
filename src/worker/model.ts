@@ -62,6 +62,8 @@ export type BoardModel = {
   repo: RepoRef
   fetchedAt: string
   stale: boolean
+  /** The focused workspace's branch, when the host reports one. */
+  currentBranch?: string
   issues: IssueNode[]
   prs: PrNode[]
   issueGroups: IssueGroup[]

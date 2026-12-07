@@ -7,7 +7,7 @@ import { buildModel } from './build.ts'
 import { cacheMode, cacheTtlMs, isFresh, readCache, writeCache } from './cache.ts'
 import { messageOf } from './errors.ts'
 import { fetchGitHubData } from './github.ts'
-import type { BoardError, BoardResult, RepoRef } from './model.ts'
+import type { BoardError, BoardModel, BoardResult, RepoRef } from './model.ts'
 import { placeholderModel } from './model.ts'
 import {
   listWorkspaceRepos,
@@ -35,17 +35,23 @@ export default function activate(orca: OrcaWorkerApi): void {
       }
 
       const includeClosed = input?.includeClosed === true
+      const currentBranch = await readCurrentBranch(orca)
+      const withBranch = (model: BoardModel): BoardModel =>
+        currentBranch ? { ...model, currentBranch } : model
       const mode = cacheMode(includeClosed)
       const cached = await readCache(orca, repo.repo, mode)
 
       if (input?.refresh !== true && cached && isFresh(cached, await cacheTtlMs(orca))) {
-        return { ok: true, model: { ...cached.model, stale: false } }
+        return { ok: true, model: withBranch({ ...cached.model, stale: false }) }
       }
 
       // Any failure past this point falls back to the last good model instead of blanking it.
       const fallback = (error: BoardError): BoardResult =>
         cached
-          ? { ok: true, model: { ...cached.model, stale: true, lastError: staleError(error) } }
+          ? {
+              ok: true,
+              model: withBranch({ ...cached.model, stale: true, lastError: staleError(error) })
+            }
           : { ok: false, error }
 
       const auth = await resolveToken(orca)
@@ -62,7 +68,8 @@ export default function activate(orca: OrcaWorkerApi): void {
       const model = buildModel({
         ...fetched.data,
         repo: repo.repo,
-        includeClosed
+        includeClosed,
+        currentBranch
       })
       await writeCache(orca, repo.repo, mode, { model, fetchedAt: model.fetchedAt })
       return { ok: true, model }
@@ -130,6 +137,17 @@ async function resolveTargetRepo(orca: OrcaWorkerApi): Promise<RepoResult> {
   const workspace = await readWorkspace(orca)
   if (!workspace.ok) return workspace
   return resolveRepo(orca, workspace.workspace.path)
+}
+
+/** The focused workspace's branch, used to pick the PR the board focuses first. */
+async function readCurrentBranch(orca: OrcaWorkerApi): Promise<string | undefined> {
+  try {
+    const context = await orca.host.call('workspace.readContext', {})
+    const branch = (context as { branch?: unknown } | null)?.branch
+    return typeof branch === 'string' && branch ? branch : undefined
+  } catch {
+    return undefined
+  }
 }
 
 /** The model's `lastError` has no retry field, so a rate-limit wait is folded into its text. */
