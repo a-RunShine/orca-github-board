@@ -1,5 +1,6 @@
 import '../protocol.ts'
-import type { BoardError, BoardModel, BoardResult, IssueNode, IssueWorkState } from '../worker/model.ts'
+import type { BoardError, BoardModel, BoardResult } from '../worker/model.ts'
+import { renderIssueView } from './issues.ts'
 import { renderPrView } from './prs.ts'
 import { followTheme, installFrameStyles } from './styles.ts'
 
@@ -93,17 +94,11 @@ function showLoading(elements: Elements): void {
   elements.body.replaceChildren(el('p', 'ghb-status', '正在读取工作区…'))
 }
 
-const ISSUE_STATE_LABELS: Record<IssueWorkState, string> = {
-  todo: '待办',
-  in_progress: '进行中',
-  in_review: '待评审',
-  closed: '已关闭'
-}
-
 function showModel(
   elements: Elements,
   model: BoardModel,
   surface: BoardSurface,
+  view: ViewState,
   onRetry: () => void
 ): void {
   elements.repo.textContent = `${model.repo.owner}/${model.repo.name}`
@@ -113,38 +108,21 @@ function showModel(
   const children: HTMLElement[] = []
   if (model.stale) children.push(staleBanner(model, onRetry))
 
-  if (model.issues.length === 0 && model.prs.length === 0) {
-    const box = el('div', 'ghb-placeholder')
-    box.append(
-      el('div', 'ghb-mark', '#'),
-      el('h2', 'ghb-empty-title', model.empty ? '还没有 open issue 或 PR' : '没有可显示的项'),
-      el(
-        'p',
-        'ghb-empty-text',
-        model.empty
-          ? '这个仓库目前没有打开的 issue 或 PR。'
-          : '打开「显示已关闭」后才能看到已关闭的项。'
-      )
-    )
-    children.push(box)
-    elements.body.replaceChildren(...children)
-    return
-  }
-
   const counts = el(
     'p',
     'ghb-counts',
     `开放 issue ${model.counts.openIssues} · 开放 PR ${model.counts.openPrs} · 刷新于 ${formatTime(model.fetchedAt)}`
   )
-  children.push(counts)
 
-  if (model.issues.length > 0) {
-    children.push(el('h2', 'ghb-section-title', `Issue（${model.issues.length}）`))
-    const list = el('div', 'ghb-list')
-    for (const issue of model.issues) list.append(issueRow(issue))
-    children.push(list)
-  }
+  view.issueView?.abort()
+  view.issueView = new AbortController()
+  const issueView = renderIssueView(model, {
+    surface: elements.root.dataset.surface === 'panel' ? 'panel' : 'editor',
+    showClosed: view.showClosed,
+    signal: view.issueView.signal
+  })
 
+  children.push(counts, issueView)
   children.push(el('h2', 'ghb-section-title', `PR（${model.prs.length}）`))
   children.push(renderPrView(model, { surface }))
 
@@ -169,31 +147,6 @@ function staleBanner(model: BoardModel, onRetry: () => void): HTMLElement {
 
   box.append(head, el('p', 'ghb-stale-time', `最后刷新于 ${formatTime(model.fetchedAt)}`))
   return box
-}
-
-function issueRow(issue: IssueNode): HTMLElement {
-  const row = rowButton(issue.url)
-  row.append(
-    el('span', 'ghb-row-number', `#${issue.number}`),
-    el('span', 'ghb-row-title', issue.title),
-    el('span', 'ghb-row-state', ISSUE_STATE_LABELS[issue.workState] ?? issue.workState),
-    el('span', 'ghb-row-people', peopleText(issue.assignees.map((person) => person.name ?? person.login)))
-  )
-  return row
-}
-
-function rowButton(url: string): HTMLButtonElement {
-  const row = el('button', 'ghb-row')
-  row.type = 'button'
-  row.title = url
-  row.addEventListener('click', () => {
-    void orca.shell.openExternal(url)
-  })
-  return row
-}
-
-function peopleText(names: string[]): string {
-  return names.length > 0 ? names.join('、') : '未分配'
 }
 
 function formatTime(iso: string): string {
@@ -250,16 +203,22 @@ function showError(elements: Elements, error: BoardError, onRetry: () => void): 
   elements.body.replaceChildren(box)
 }
 
+type ViewState = {
+  showClosed: boolean
+  issueView: AbortController | null
+}
+
 /**
- * Mounts the board both entries render. The frame lives as long as the panel or editor tab,
+ * Mounts the one board both entries render. The frame lives as long as the panel or editor tab,
  * so the refresh timer and visibility listener do not need an explicit teardown.
  */
 export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }): void {
   installFrameStyles()
   followTheme()
   const elements = buildShell(root, options.surface)
+  showLoading(elements)
 
-  let includeClosed = false
+  const view: ViewState = { showClosed: false, issueView: null }
   let current: BoardModel | null = null
   let busy = false
   let timer: ReturnType<typeof setInterval> | null = null
@@ -270,7 +229,7 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
 
   elements.refresh.addEventListener('click', retry)
   elements.showClosed.addEventListener('change', () => {
-    includeClosed = elements.showClosed.checked
+    view.showClosed = elements.showClosed.checked
     void load()
   })
   document.addEventListener('visibilitychange', () => {
@@ -278,16 +237,15 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
     else stopTimer()
   })
 
-  showLoading(elements)
   void start()
 
   async function start(): Promise<void> {
     try {
-      includeClosed = (await orca.settings.get('showClosed')) === true
+      view.showClosed = (await orca.settings.get('showClosed')) === true
     } catch {
-      includeClosed = false
+      view.showClosed = false
     }
-    elements.showClosed.checked = includeClosed
+    elements.showClosed.checked = view.showClosed
     startTimer()
     await load({ refresh: true })
   }
@@ -316,22 +274,13 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
   async function load(request: { refresh?: boolean } = {}): Promise<void> {
     if (busy) return
     setBusy(true)
+
+    let result: BoardResult
     try {
-      const result: BoardResult = await orca.plugin.request('board.get', {
-        includeClosed,
+      result = await orca.plugin.request('board.get', {
+        includeClosed: view.showClosed,
         refresh: request.refresh === true
       })
-      if (result.ok) {
-        current = result.model
-      } else if (current) {
-        // A failed refresh never drops what is already on screen; it only marks it stale.
-        current = markStale(current, result.error)
-      } else {
-        current = null
-        showError(elements, result.error, retry)
-        return
-      }
-      showModel(elements, current, options.surface, retry)
     } catch (error) {
       const failure: BoardError = {
         code: 'unknown',
@@ -339,12 +288,28 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
       }
       if (current) {
         current = markStale(current, failure)
-        showModel(elements, current, options.surface, retry)
+        showModel(elements, current, options.surface, view, retry)
       } else {
+        view.issueView?.abort()
+        view.issueView = null
         showError(elements, failure, retry)
       }
+      return
     } finally {
       setBusy(false)
+    }
+
+    if (result.ok) {
+      current = result.model
+      showModel(elements, result.model, options.surface, view, retry)
+    } else if (current) {
+      // A failed refresh never drops what is already on screen; it only marks it stale.
+      current = markStale(current, result.error)
+      showModel(elements, current, options.surface, view, retry)
+    } else {
+      view.issueView?.abort()
+      view.issueView = null
+      showError(elements, result.error, retry)
     }
   }
 }

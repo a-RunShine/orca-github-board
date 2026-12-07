@@ -16,6 +16,8 @@ export type IssueNode = {
   labels: Label[]
   parent: number | null
   subIssues: number[]
+  /** Present when the issue has sub-issues; counts all of them, including hidden closed ones. */
+  subIssueProgress?: { done: number; total: number }
   blockedBy: number[]
   blocking: number[]
   duplicateOf: number | null

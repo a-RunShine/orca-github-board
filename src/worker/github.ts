@@ -12,8 +12,14 @@ export type RawIssue = {
   updatedAt: string
   assignees: { nodes: RawPerson[] }
   labels: { nodes: { name: string; color: string }[] }
-  parent: { number: number } | null
-  subIssues: { nodes: { number: number }[] }
+  parent: RawIssueRef | null
+  subIssues: { nodes: RawIssueRef[] }
+  subIssuesSummary?: { total: number; completed: number } | null
+  blockedBy?: { nodes: RawIssueRef[] }
+  blocking?: { nodes: RawIssueRef[] }
+  duplicateOf?: RawIssueRef | null
+  relatesTo?: { nodes: RawIssueRef[] }
+  closedByPullRequestsReferences?: { nodes: RawPullRequestRef[] }
   issueType?: { name: string } | null
 }
 
@@ -34,6 +40,8 @@ export type RawPullRequestStack = {
   baseRefName?: string | null
   entries?: { nodes?: RawStackEntry[] | null } | null
 }
+
+export type RawPullRequestRef = RawIssueRef & { state?: 'OPEN' | 'CLOSED' | 'MERGED' }
 
 export type RawPullRequest = {
   number: number
@@ -84,8 +92,16 @@ query BoardIssues($owner: String!, $name: String!, $states: [IssueState!], $curs
         updatedAt
         assignees(first: 10) { nodes { login name } }
         labels(first: 20) { nodes { name color } }
-        parent { number }
-        subIssues(first: 50) { nodes { number } }
+        parent { number repository { nameWithOwner } }
+        subIssues(first: 50) { nodes { number repository { nameWithOwner } } }
+        subIssuesSummary { total completed }
+        blockedBy(first: 50) { nodes { number repository { nameWithOwner } } }
+        blocking(first: 50) { nodes { number repository { nameWithOwner } } }
+        duplicateOf { number repository { nameWithOwner } }
+        relatesTo(first: 50) { nodes { number repository { nameWithOwner } } }
+        closedByPullRequestsReferences(first: 10) {
+          nodes { number state repository { nameWithOwner } }
+        }
         issueType { name }
       }
     }
