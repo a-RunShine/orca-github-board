@@ -21,3 +21,5 @@
 2026-12-07：唯一的测试缝是 worker 的 `board.get` 请求：喂合成 GitHub fixture，断言看板模型；UI 用截图验收。细节见 spec 的 Testing Decisions。
 
 2026-12-07：实现尚未开始。 frontier 是 #2（无阻塞）。
+
+2026-12-07：T1–T11 全部实现并合入 `integration/github-board-v1`；验收记录见[实现与验收](implementation.md)。

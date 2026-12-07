@@ -20,6 +20,8 @@ export function createPrViewState(model: BoardModel): PrViewState {
 export type PrViewOptions = {
   surface?: 'panel' | 'editor'
   state?: PrViewState
+  /** Aborted when the caller repaints the body; disconnects the media observers. */
+  signal?: AbortSignal
   /** Called after the view changed its own state; the caller repaints it. */
   onChange?: () => void
   /** Called by a row's issue chip; the board switches to the Issue view and focuses it. */
@@ -89,6 +91,7 @@ export function renderPrView(model: BoardModel, options: PrViewOptions = {}): HT
       view.replaceChildren(
         renderPrFocus(model, state.focus, {
           surface: options.surface,
+          signal: options.signal,
           onFocusChange: repaint,
           onShowTree: () => {
             state.layout = 'tree'
@@ -101,6 +104,7 @@ export function renderPrView(model: BoardModel, options: PrViewOptions = {}): HT
     view.replaceChildren(
       renderPrTree(model, {
         surface: options.surface,
+        signal: options.signal,
         onIssueChip: options.onIssueChip,
         onFocus: (number) => {
           state.layout = 'focus'
@@ -128,6 +132,7 @@ function renderPrTree(
   model: BoardModel,
   options: {
     surface?: 'panel' | 'editor'
+    signal?: AbortSignal
     onFocus?: (number: number) => void
     onIssueChip?: (number: number) => void
   }
@@ -158,7 +163,7 @@ function renderPrTree(
   tree.append(groups, lines)
   view.append(tree)
 
-  scheduleLines(view, lines, model)
+  scheduleLines(view, lines, model, options.signal)
   return view
 }
 
@@ -338,7 +343,12 @@ function chips(
 type RowBox = { top: number; bottom: number; left: number; right: number; depth: number }
 
 /** Measures the rendered rows and draws stack (solid) and same-issue (dashed) lines. */
-function scheduleLines(view: HTMLElement, svg: SVGSVGElement, model: BoardModel): void {
+function scheduleLines(
+  view: HTMLElement,
+  svg: SVGSVGElement,
+  model: BoardModel,
+  signal?: AbortSignal
+): void {
   const tree = view.querySelector<HTMLElement>('.ghb-pr-tree')
   if (!tree) return
 
@@ -370,6 +380,7 @@ function scheduleLines(view: HTMLElement, svg: SVGSVGElement, model: BoardModel)
   if (typeof ResizeObserver === 'function') {
     observer = new ResizeObserver(schedule)
     observer.observe(tree)
+    signal?.addEventListener('abort', () => observer?.disconnect())
   }
 }
 

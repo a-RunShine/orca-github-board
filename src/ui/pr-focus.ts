@@ -512,7 +512,7 @@ function formatDate(iso: string): string {
 
 function observeWidth(view: HTMLElement, signal?: AbortSignal): void {
   const apply = (): void => {
-    if (view.clientWidth <= 0) return
+    if (!view.isConnected || view.clientWidth <= 0) return
     const value = view.clientWidth < NARROW_WIDTH ? 'true' : 'false'
     if (view.dataset.narrow !== value) view.dataset.narrow = value
   }
@@ -529,8 +529,9 @@ function observeWidth(view: HTMLElement, signal?: AbortSignal): void {
     else queueMicrotask(run)
   }
   if (typeof ResizeObserver === 'function') {
+    // Watch the frame; the focus root itself changes height when it reflows.
     const observer = new ResizeObserver(schedule)
-    observer.observe(view)
+    observer.observe(document.body)
     signal?.addEventListener('abort', () => observer.disconnect())
   }
   apply()

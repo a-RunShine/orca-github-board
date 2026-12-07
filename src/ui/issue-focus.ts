@@ -175,6 +175,7 @@ export function renderIssueFocus(
   // Resize callbacks are deferred to a frame so a layout change they cause cannot
   // feed straight back into the observer (the browser reports that as a loop).
   const applyNarrow = (): void => {
+    if (!root.isConnected || root.clientWidth <= 0) return
     const value = root.clientWidth < NARROW_WIDTH ? 'true' : 'false'
     if (root.dataset.narrow !== value) root.dataset.narrow = value
   }
@@ -191,8 +192,10 @@ export function renderIssueFocus(
   }
 
   if (typeof ResizeObserver === 'function') {
+    // Watch the frame, not this render's own root: the layout flip resizes the
+    // root (one grid column instead of three) and must not feed its observer.
     const observer = new ResizeObserver(scheduleNarrow)
-    observer.observe(root)
+    observer.observe(document.body)
     options.signal?.addEventListener('abort', () => observer.disconnect())
   }
   queueMicrotask(applyNarrow)
