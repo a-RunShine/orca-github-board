@@ -132,7 +132,7 @@ export function demoRawData(): RawGitHubData {
       assignees: { nodes: [PEOPLE.lin] },
       labels: { nodes: [LABELS.core] },
       parent: same(101),
-      blocking: { nodes: [same(103)] },
+      blocking: { nodes: [same(103), same(106)] },
       closedByPullRequestsReferences: { nodes: [{ number: 201, state: 'OPEN' }] },
       updatedAt: '2026-12-05T15:20:00Z'
     }),
@@ -170,6 +170,8 @@ export function demoRawData(): RawGitHubData {
       assignees: { nodes: [PEOPLE.wu, PEOPLE.he] },
       labels: { nodes: [LABELS.area] },
       parent: same(105),
+      blockedBy: { nodes: [same(102)] },
+      blocking: { nodes: [same(107)] },
       relatesTo: { nodes: [same(107)] },
       closedByPullRequestsReferences: { nodes: [{ number: 208, state: 'CLOSED' }] },
       updatedAt: '2026-12-02T13:25:00Z'
@@ -178,6 +180,7 @@ export function demoRawData(): RawGitHubData {
       assignees: { nodes: [PEOPLE.he] },
       labels: { nodes: [LABELS.core] },
       parent: same(105),
+      blockedBy: { nodes: [same(106)] },
       closedByPullRequestsReferences: { nodes: [{ number: 207, state: 'MERGED' }] },
       updatedAt: '2026-12-01T10:00:00Z'
     }),
@@ -204,12 +207,16 @@ export function demoRawData(): RawGitHubData {
     issue(111, '跨视图跳转', {
       assignees: { nodes: [PEOPLE.chen] },
       labels: { nodes: [LABELS.area] },
+      // Deliberately cyclic with #112 so the execution-order layout can show its
+      // cycle hint on synthetic data; the two also relate softly.
+      blockedBy: { nodes: [same(112)] },
       relatesTo: { nodes: [same(112)] },
       updatedAt: '2026-11-29T14:00:00Z'
     }),
     issue(112, '深色主题对比度', {
       assignees: { nodes: [PEOPLE.he] },
       labels: { nodes: [LABELS.area, LABELS.bug] },
+      blockedBy: { nodes: [same(111)] },
       relatesTo: { nodes: [same(111)] },
       updatedAt: '2026-11-28T11:45:00Z'
     }),
