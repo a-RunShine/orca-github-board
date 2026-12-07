@@ -9,6 +9,14 @@ export type WorkspaceInfo = {
   branch: string
 }
 
+/** One selectable repository for the board's repo picker. */
+export type WorkspaceRepo = {
+  owner: string
+  name: string
+  path: string
+  displayName: string
+}
+
 type WorkspaceContext = {
   workspaceId?: string
   branch: string
@@ -73,7 +81,7 @@ export async function readWorkspace(orca: OrcaWorkerApi): Promise<WorkspaceResul
 export async function resolveRepo(orca: OrcaWorkerApi, workspacePath: string): Promise<RepoResult> {
   const override = await readRepoOverride(orca)
   if (override) {
-    const repo = parseGitHubRepoPath(override)
+    const repo = repoFromOverride(override)
     if (!repo) {
       return failure('unknown', '仓库覆盖格式应为 owner/name。')
     }
@@ -91,7 +99,44 @@ export async function resolveRepo(orca: OrcaWorkerApi, workspacePath: string): P
   return { ok: true, repo }
 }
 
-async function readRepoOverride(orca: OrcaWorkerApi): Promise<string> {
+/**
+ * Every workspace whose git remote points at github.com, in the host's order.
+ * Workspaces without a remote, or with a non-GitHub one, are skipped.
+ */
+export async function listWorkspaceRepos(orca: OrcaWorkerApi): Promise<WorkspaceRepo[]> {
+  let listed: { workspaces: WorkspaceRow[] }
+  try {
+    listed = await orca.host.call('workspace.list', {})
+  } catch {
+    return []
+  }
+
+  const repos: WorkspaceRepo[] = []
+  const seen = new Set<string>()
+  for (const row of listed.workspaces ?? []) {
+    const remote = await findRemoteUrl(row.path)
+    if (!remote) continue
+    const repo = parseGitHubRemote(remote)
+    if (!repo) continue
+    const key = `${repo.owner}/${repo.name}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    repos.push({
+      owner: repo.owner,
+      name: repo.name,
+      path: row.path,
+      displayName: row.name || key
+    })
+  }
+  return repos
+}
+
+/** The `owner/name` a person typed into the repo picker, or null when malformed. */
+export function repoFromOverride(value: string): RepoRef | null {
+  return repoFromPath(value.trim())
+}
+
+export async function readRepoOverride(orca: OrcaWorkerApi): Promise<string> {
   try {
     const value = await orca.settings.get('repoOverride')
     return typeof value === 'string' ? value.trim() : ''
@@ -157,10 +202,6 @@ export function parseGitHubRemote(remote: string): RepoRef | null {
   const scp = /^(?:[^@\s/]+@)?([^:/\s]+):(.+)$/.exec(value)
   if (!scp || scp[1] !== 'github.com') return null
   return repoFromPath(scp[2])
-}
-
-function parseGitHubRepoPath(value: string): RepoRef | null {
-  return repoFromPath(value)
 }
 
 function repoFromPath(path: string): RepoRef | null {

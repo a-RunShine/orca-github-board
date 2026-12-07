@@ -138,6 +138,73 @@ export const STYLES = `
     color: var(--orca-muted-foreground, #6b7280);
   }
 
+  /* --- actionable error states (T9) --- */
+
+  .ghb-error-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin-top: 12px;
+  }
+
+  .ghb-error-wait {
+    margin: 0;
+    font-weight: 600;
+    color: ${FOREGROUND};
+  }
+
+  .ghb-token-form,
+  .ghb-allow-gh,
+  .ghb-repo-picker {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .ghb-input,
+  .ghb-select {
+    flex: 1 1 180px;
+    min-width: 0;
+    box-sizing: border-box;
+    padding: 5px 8px;
+    border: 1px solid var(--orca-border, #d0d7de);
+    border-radius: 6px;
+    background: var(--orca-background, #ffffff);
+    color: ${FOREGROUND};
+    font: inherit;
+    font-size: 12px;
+  }
+
+  .ghb-field-hint {
+    flex: 1 1 100%;
+    margin: 0;
+    font-size: 11px;
+    color: var(--orca-muted-foreground, #6b7280);
+  }
+
+  .ghb-action {
+    flex: none;
+    padding: 5px 10px;
+    border: 1px solid var(--orca-border, #d0d7de);
+    border-radius: 6px;
+    background: rgba(127, 127, 127, 0.08);
+    color: ${FOREGROUND};
+    font: inherit;
+    font-size: 12px;
+    cursor: pointer;
+  }
+
+  .ghb-action:hover {
+    background: rgba(127, 127, 127, 0.16);
+  }
+
+  .ghb-action:disabled {
+    cursor: default;
+    opacity: 0.55;
+  }
+
   .ghb-counts {
     margin: 0 0 14px;
     font-size: 11px;

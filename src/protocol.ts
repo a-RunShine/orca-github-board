@@ -10,5 +10,10 @@ declare module 'orca' {
     }
     'board.setDemo': { input: { on: boolean }; output: { ok: true } }
     'board.setRepoOverride': { input: { repo: string }; output: { ok: true } }
+    'board.listRepos': {
+      output: {
+        repos: { owner: string; name: string; path: string; displayName: string }[]
+      }
+    }
   }
 }
