@@ -24,6 +24,9 @@ export type BuildInput = RawGitHubData & {
   includeClosed: boolean
   fetchedAt?: string
   currentBranch?: string
+  /** Unfiltered counts from GitHub; when absent the fetched nodes stand in for them. */
+  totalIssues?: number | null
+  totalPrs?: number | null
 }
 
 /** Issue numbers pointing at each parent, in display order (subIssues first, then number). */
@@ -45,6 +48,9 @@ export function buildModel(input: BuildInput): BoardModel {
 
   const openIssues = input.issues.filter((issue) => issue.state === 'OPEN').length
   const openPrs = input.prs.filter((pr) => pr.state === 'OPEN').length
+  // GitHub's unfiltered total is authoritative; fixtures without it fall back to fetched nodes.
+  const totalIssues = input.totalIssues ?? input.issues.length
+  const totalPrs = input.totalPrs ?? input.prs.length
 
   const visibleIssues = input.includeClosed
     ? input.issues
@@ -55,7 +61,7 @@ export function buildModel(input: BuildInput): BoardModel {
 
   const issues = visibleIssues.map((issue) => toIssueNode(issue, index, openPrsByIssue))
   const visibleNumbers = new Set(issues.map((issue) => issue.number))
-  const prs = buildPrNodes(visiblePrs, input.repo)
+  const prs = buildPrNodes(visiblePrs, repoFullName)
 
   return {
     repo: input.repo,
@@ -72,8 +78,8 @@ export function buildModel(input: BuildInput): BoardModel {
     counts: {
       openIssues,
       openPrs,
-      hiddenIssues: input.issues.length - visibleIssues.length,
-      hiddenPrs: input.prs.length - visiblePrs.length
+      hiddenIssues: input.includeClosed ? 0 : Math.max(0, totalIssues - openIssues),
+      hiddenPrs: input.includeClosed ? 0 : Math.max(0, totalPrs - openPrs)
     },
     empty: openIssues === 0 && openPrs === 0,
     demo: false
@@ -208,7 +214,7 @@ function issueWorkState(
 }
 
 /** PR nodes, with stacks, closing references and same-issue siblings resolved. */
-function buildPrNodes(prs: RawPullRequest[], repo: RepoRef): PrNode[] {
+function buildPrNodes(prs: RawPullRequest[], repoFullName: string): PrNode[] {
   const nativeStacks = new Map<number, number[]>()
   for (const pr of prs) {
     const stack = nativeStackOf(pr)
@@ -217,7 +223,7 @@ function buildPrNodes(prs: RawPullRequest[], repo: RepoRef): PrNode[] {
   const inferred = inferStacks(prs.filter((pr) => !nativeStacks.has(pr.number)))
 
   const nodes: PrNode[] = prs.map((pr) => {
-    const closing = closingRefs(pr, repo)
+    const closing = closingRefs(pr, repoFullName)
     return {
       kind: 'pr',
       number: pr.number,
@@ -346,12 +352,12 @@ function chainFor(
 
 type ClosingRefs = { issues: number[]; crossRepo: string[] }
 
-function closingRefs(pr: RawPullRequest, repo: RepoRef): ClosingRefs {
+function closingRefs(pr: RawPullRequest, repoFullName: string): ClosingRefs {
   const issues: number[] = []
   const crossRepo: string[] = []
   for (const node of pr.closingIssuesReferences?.nodes ?? []) {
     const nameWithOwner = node.repository?.nameWithOwner
-    if (!nameWithOwner || repoNameMatches(nameWithOwner, repo)) {
+    if (sameRepoName(nameWithOwner, repoFullName)) {
       if (!issues.includes(node.number)) issues.push(node.number)
       continue
     }
@@ -359,10 +365,6 @@ function closingRefs(pr: RawPullRequest, repo: RepoRef): ClosingRefs {
     if (!crossRepo.includes(ref)) crossRepo.push(ref)
   }
   return { issues, crossRepo }
-}
-
-function repoNameMatches(nameWithOwner: string, repo: RepoRef): boolean {
-  return nameWithOwner.toLowerCase() === `${repo.owner}/${repo.name}`.toLowerCase()
 }
 
 /** Other visible PRs closing at least one of the same issues, newest first. */
@@ -387,26 +389,40 @@ function byUpdatedDesc(a: { updatedAt: string; number: number }, b: { updatedAt:
   return byTime !== 0 ? byTime : a.number - b.number
 }
 
+/** Each visible stack once, base → head; shared by the group list and the edge painter. */
+type VisibleStack = { key: string; numbers: number[] }
+
+function visibleStacks(
+  prs: PrNode[],
+  byNumber: Map<number, PrNode>
+): VisibleStack[] {
+  const stacks: VisibleStack[] = []
+  const seen = new Set<string>()
+  for (const node of prs) {
+    if (!node.stack) continue
+    const numbers = node.stack.filter((number) => byNumber.has(number))
+    if (numbers.length < 2) continue
+    const key = numbers.join(',')
+    if (seen.has(key)) continue
+    seen.add(key)
+    stacks.push({ key, numbers })
+  }
+  return stacks
+}
+
 function buildPrGroups(prs: PrNode[]): PrGroup[] {
   const byNumber = new Map(prs.map((node) => [node.number, node]))
   const stackGroups: PrGroup[] = []
-  const seenStacks = new Set<string>()
 
-  for (const node of prs) {
-    if (!node.stack) continue
-    const visible = node.stack.filter((number) => byNumber.has(number))
-    if (visible.length < 2) continue
-    const key = visible.join(',')
-    if (seenStacks.has(key)) continue
-    seenStacks.add(key)
-    const base = byNumber.get(visible[0])
-    const head = byNumber.get(visible[visible.length - 1])
+  for (const stack of visibleStacks(prs, byNumber)) {
+    const base = byNumber.get(stack.numbers[0])
+    const head = byNumber.get(stack.numbers[stack.numbers.length - 1])
     if (!base || !head) continue
     stackGroups.push({
-      key: `stack:${key}`,
+      key: `stack:${stack.key}`,
       title: `PR 栈 #${base.number} → #${head.number}`,
       kind: 'stack',
-      prNumbers: visible
+      prNumbers: stack.numbers
     })
   }
 
@@ -461,18 +477,11 @@ function buildPrEdges(prs: PrNode[]): RelationEdge[] {
   const byNumber = new Map(prs.map((node) => [node.number, node]))
   const edges: RelationEdge[] = []
   const stackPairs = new Set<string>()
-  const seenStacks = new Set<string>()
 
-  for (const node of prs) {
-    if (!node.stack) continue
-    const visible = node.stack.filter((number) => byNumber.has(number))
-    if (visible.length < 2) continue
-    const key = visible.join(',')
-    if (seenStacks.has(key)) continue
-    seenStacks.add(key)
-    for (let index = 0; index < visible.length - 1; index += 1) {
-      const from = visible[index]
-      const to = visible[index + 1]
+  for (const stack of visibleStacks(prs, byNumber)) {
+    for (let index = 0; index < stack.numbers.length - 1; index += 1) {
+      const from = stack.numbers[index]
+      const to = stack.numbers[index + 1]
       edges.push({ from, to, kind: 'stack', strength: 'hard' })
       stackPairs.add(pairKey(from, to))
     }
@@ -785,9 +794,12 @@ function buildIssueEdges(
 }
 
 function isSameRepo(ref: RawIssueRef, repoFullName: string): boolean {
-  const full = ref.repository?.nameWithOwner
-  // Fixtures and older payloads may omit the repository; assume the current one.
-  return !full || full.toLowerCase() === repoFullName.toLowerCase()
+  return sameRepoName(ref.repository?.nameWithOwner, repoFullName)
+}
+
+/** One same-repository rule for issues, PRs and closing refs. Missing repo means this repo. */
+function sameRepoName(nameWithOwner: string | null | undefined, repoFullName: string): boolean {
+  return !nameWithOwner || nameWithOwner.toLowerCase() === repoFullName.toLowerCase()
 }
 
 function unique(numbers: number[]): number[] {

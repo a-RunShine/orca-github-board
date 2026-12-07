@@ -230,7 +230,7 @@ test('the settings token wins over the stored secret', async () => {
   const result = await worker.request('board.get', {})
 
   assert.equal(result.ok, true)
-  assert.equal(calls.length, 2)
+  assert.equal(calls.length, 4)
   for (const call of calls) assert.equal(call.authorization, 'Bearer settings-token')
 })
 
@@ -246,7 +246,7 @@ test('the stored secret is used when no settings token exists', async () => {
   const result = await worker.request('board.get', {})
 
   assert.equal(result.ok, true)
-  assert.equal(calls.length, 2)
+  assert.equal(calls.length, 4)
   for (const call of calls) assert.equal(call.authorization, 'Bearer secret-token')
 })
 
@@ -518,7 +518,8 @@ test('board.get paginates issues and pull requests through endCursor', async () 
   assert.deepEqual(result.model.prs.map((pr) => pr.number), [10, 11])
   assert.equal(calls.filter((call) => call.operationName === 'BoardIssues').length, 2)
   assert.equal(calls.filter((call) => call.operationName === 'BoardPullRequests').length, 2)
-  assert.equal(calls.filter((call) => call.variables.cursor === 'cursor-1').length, 2)
+  // Core issue, core PR and stack pages all follow the cursor; the relation query degraded.
+  assert.equal(calls.filter((call) => call.variables.cursor === 'cursor-1').length, 3)
 })
 
 // --- error mapping ---

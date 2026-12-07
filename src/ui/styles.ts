@@ -1066,6 +1066,17 @@ export const STYLES = `
     white-space: nowrap;
   }
 
+  /* Stack / same-issue cue that survives the narrow panel where the SVG lines stop. */
+  .ghb-pr-rel {
+    flex: none;
+    padding: 0 5px;
+    border-radius: 999px;
+    background: var(--ghb-accent-bg-chip);
+    color: var(--ghb-accent-2);
+    font-size: 10px;
+    white-space: nowrap;
+  }
+
   .ghb-pr-state,
   .ghb-pr-review {
     flex: none;
@@ -1929,6 +1940,27 @@ export const STYLES = `
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  /* Card clicks move the focus; opening GitHub is this explicit action. */
+  .ghb-issue-focus .ghb-focus-open {
+    margin-left: auto;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--ghb-accent-2);
+    font: inherit;
+    font-size: 10px;
+    cursor: pointer;
+  }
+
+  .ghb-issue-focus .ghb-focus-open:hover {
+    text-decoration: underline;
+  }
+
+  .ghb-issue-focus .ghb-focus-card > .ghb-focus-open {
+    display: inline-block;
+    margin: 8px 0 0;
   }
 
   .ghb-issue-focus .ghb-focus-move {

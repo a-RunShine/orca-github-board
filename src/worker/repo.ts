@@ -77,17 +77,31 @@ export async function readWorkspace(orca: OrcaWorkerApi): Promise<WorkspaceResul
   }
 }
 
-/** Settings override first, then the workspace's own git remote. */
-export async function resolveRepo(orca: OrcaWorkerApi, workspacePath: string): Promise<RepoResult> {
+/**
+ * The one reader of the repo override: a parsed repo, null when unset, or an error
+ * when the person typed something malformed. An override needs no workspace.
+ */
+async function overrideRepo(orca: OrcaWorkerApi): Promise<RepoResult | null> {
   const override = await readRepoOverride(orca)
-  if (override) {
-    const repo = repoFromOverride(override)
-    if (!repo) {
-      return failure('unknown', '仓库覆盖格式应为 owner/name。')
-    }
-    return { ok: true, repo }
+  if (!override) return null
+  const repo = repoFromOverride(override)
+  if (!repo) {
+    return failure('unknown', '仓库覆盖格式应为 owner/name。')
   }
+  return { ok: true, repo }
+}
 
+/** Settings override first, then the focused workspace's own git remote. */
+export async function resolveTargetRepo(orca: OrcaWorkerApi): Promise<RepoResult> {
+  const override = await overrideRepo(orca)
+  if (override) return override
+
+  const workspace = await readWorkspace(orca)
+  if (!workspace.ok) return workspace
+  return resolveRepoFromRemote(workspace.workspace.path)
+}
+
+async function resolveRepoFromRemote(workspacePath: string): Promise<RepoResult> {
   const remote = await findRemoteUrl(workspacePath)
   if (!remote) {
     return failure('no_remote', '当前工作区没有配置 git remote。')

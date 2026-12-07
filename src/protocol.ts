@@ -32,4 +32,9 @@ declare module 'orca' {
       output: { ok: true }
     }
   }
+
+  interface PluginPanelEvents {
+    /** Posted by the `githubBoard.refresh` command; each open panel refetches. */
+    'board.refresh': Record<string, never>
+  }
 }

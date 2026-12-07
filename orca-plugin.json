@@ -16,7 +16,8 @@
       { "id": "board", "title": "GitHub 关系看板", "extensions": [".ghboard"], "entry": "src/editor.ts", "frame": "isolated" }
     ],
     "commands": [
-      { "id": "githubBoard.open", "title": "打开 GitHub 关系看板", "when": "workspace" }
+      { "id": "githubBoard.open", "title": "打开 GitHub 关系看板", "when": "workspace" },
+      { "id": "githubBoard.refresh", "title": "刷新关系看板", "when": "workspace" }
     ],
     "settings": [
       { "key": "repoOverride", "title": "仓库覆盖", "description": "owner/name；留空则使用当前工作区的仓库。", "type": "string", "default": "" },

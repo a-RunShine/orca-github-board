@@ -1,4 +1,6 @@
 import type { BoardError } from '../worker/model.ts'
+import { element as el } from './dom.ts'
+import { waitTextOf } from './labels.ts'
 
 /** What the person can do about a failure, in the order the UI renders the controls. */
 export type ErrorActionKind = 'wait' | 'token-input' | 'allow-gh' | 'repo-picker' | 'retry'
@@ -84,20 +86,6 @@ export function describeError(error: BoardError): ErrorDescription {
         actions: ['retry']
       }
   }
-}
-
-/** "约 1 分 30 秒后才能再次请求。" — used by the rate-limited state. */
-export function waitTextOf(retryAfterMs: number | undefined): string {
-  if (!retryAfterMs || retryAfterMs <= 0) {
-    return 'GitHub 没有给出恢复时间，请稍后再试。'
-  }
-  const seconds = Math.ceil(retryAfterMs / 1000)
-  const minutes = Math.floor(seconds / 60)
-  const rest = seconds % 60
-  if (minutes > 0) {
-    return `约 ${minutes} 分 ${rest} 秒后才能再次请求。`
-  }
-  return `约 ${rest} 秒后才能再次请求。`
 }
 
 export type ErrorStateActions = {
@@ -310,17 +298,6 @@ function actionButton(label: string, onClick: () => void): HTMLButtonElement {
   button.type = 'button'
   button.addEventListener('click', onClick)
   return button
-}
-
-function el<K extends keyof HTMLElementTagNameMap>(
-  tag: K,
-  className: string,
-  text?: string
-): HTMLElementTagNameMap[K] {
-  const node = document.createElement(tag)
-  node.className = className
-  if (text !== undefined) node.textContent = text
-  return node
 }
 
 function messageOf(error: unknown): string {

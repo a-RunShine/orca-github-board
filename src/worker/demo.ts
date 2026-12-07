@@ -61,7 +61,6 @@ function issue(
     title,
     url: `${DEMO_REPO.url}/issues/${number}`,
     state: 'OPEN',
-    stateReason: null,
     updatedAt: UPDATED,
     assignees: { nodes: [] },
     labels: { nodes: [] },
@@ -73,7 +72,6 @@ function issue(
     duplicateOf: null,
     relatesTo: { nodes: [] },
     closedByPullRequestsReferences: { nodes: [] },
-    issueType: null,
     ...overrides
   }
 }
@@ -104,8 +102,6 @@ function pr(
 function stackOf(numbers: number[]): RawPullRequest['stack'] {
   return {
     number: 300,
-    size: numbers.length,
-    baseRefName: 'main',
     entries: {
       nodes: numbers.map((number, position) => ({
         position,
@@ -225,7 +221,6 @@ export function demoRawData(): RawGitHubData {
     }),
     issue(90, '旧版单列表', {
       state: 'CLOSED',
-      stateReason: 'COMPLETED',
       assignees: { nodes: [PEOPLE.lin] },
       labels: { nodes: [LABELS.area] },
       closedByPullRequestsReferences: { nodes: [{ number: 209, state: 'MERGED' }] },

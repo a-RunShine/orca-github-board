@@ -1,6 +1,8 @@
 import '../protocol.ts'
 import type { BoardError, BoardModel, BoardResult } from '../worker/model.ts'
+import { element as el } from './dom.ts'
 import { renderErrorState } from './errors.ts'
+import { formatWait } from './labels.ts'
 import {
   normalizeIssueFocus,
   renderIssueFocus
@@ -27,8 +29,9 @@ import {
 
 export type BoardSurface = 'panel' | 'editor'
 
-/** While the page is visible the board refreshes itself this often. */
-const SILENT_REFRESH_MS = 5 * 60 * 1000
+/** Used when the setting is unreadable; the setting itself is clamped to at least one minute. */
+const DEFAULT_REFRESH_MS = 5 * 60 * 1000
+const MIN_REFRESH_MS = 60 * 1000
 
 type Elements = {
   root: HTMLElement
@@ -43,17 +46,6 @@ type Elements = {
 
 /** The "not in the current model" hint after a cross-view jump. */
 type JumpNotice = { kind: BoardView; number: number; url: string }
-
-function el<K extends keyof HTMLElementTagNameMap>(
-  tag: K,
-  className: string,
-  text?: string
-): HTMLElementTagNameMap[K] {
-  const node = document.createElement(tag)
-  node.className = className
-  if (text !== undefined) node.textContent = text
-  return node
-}
 
 function segmented<T extends string>(
   label: string,
@@ -162,11 +154,6 @@ function formatTime(iso: string): string {
   )
 }
 
-function formatWait(ms: number): string {
-  const seconds = Math.max(0, Math.ceil(ms / 1000))
-  return seconds < 60 ? `${seconds} 秒` : `${Math.ceil(seconds / 60)} 分钟`
-}
-
 function errorSummary(error: BoardError): string {
   if (error.code === 'rate_limited' && error.retryAfterMs !== undefined) {
     return `${error.message}约 ${formatWait(error.retryAfterMs)}后重试。`
@@ -212,8 +199,8 @@ function showError(elements: Elements, error: BoardError, reload: () => void): v
 }
 
 /**
- * Mounts the one board both entries render. The frame lives as long as the panel or editor tab,
- * so the refresh timer and visibility listener do not need an explicit teardown.
+ * Mounts the one board both entries render. Subscriptions are collected so closing the
+ * panel or editor tab (a `pagehide` in the frame) releases the timer and listeners.
  */
 export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }): void {
   installFrameStyles()
@@ -229,9 +216,12 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
   let jumpNotice: JumpNotice | null = null
   let busy = false
   let timer: ReturnType<typeof setInterval> | null = null
+  let refreshMs = DEFAULT_REFRESH_MS
   let paintAbort: AbortController | null = null
   // Focus pinned by `board.setUiState` (screenshots) or the last session; applied once.
   let pinnedFocus: Record<BoardView, number | null> = { issue: null, pr: null }
+  const subscriptions: { dispose(): void }[] = []
+  let cleaned = false
 
   const retry = (): void => {
     void load({ refresh: true })
@@ -252,15 +242,52 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
     else stopTimer()
   })
 
+  // Worker-driven refresh (the `githubBoard.refresh` command) and live setting changes.
+  subscriptions.push(
+    orca.plugin.on('board.refresh', () => {
+      void load({ refresh: true })
+    })
+  )
+  subscriptions.push(
+    orca.storage.onDidChange((change) => {
+      // Demo mode can be flipped from elsewhere (the screenshot flow writes the same key).
+      if (change.key === 'demo' || change.key === 'demo.variant') void load({ refresh: true })
+    })
+  )
+  subscriptions.push(
+    orca.settings.onDidChange((change) => {
+      if (change.key === 'refreshIntervalMinutes') {
+        void applyRefreshInterval()
+        return
+      }
+      if (change.key === 'showClosed') {
+        void syncShowClosed().then(() => load())
+        return
+      }
+      if (
+        change.key === 'githubToken' ||
+        change.key === 'allowGhToken' ||
+        change.key === 'repoOverride'
+      ) {
+        void load({ refresh: true })
+      }
+    })
+  )
+  window.addEventListener('pagehide', cleanup, { once: true })
+
   void start()
 
+  function cleanup(): void {
+    if (cleaned) return
+    cleaned = true
+    stopTimer()
+    paintAbort?.abort()
+    for (const subscription of subscriptions.splice(0)) subscription.dispose()
+  }
+
   async function start(): Promise<void> {
-    try {
-      showClosed = (await orca.settings.get('showClosed')) === true
-    } catch {
-      showClosed = false
-    }
-    elements.showClosed.checked = showClosed
+    await syncShowClosed()
+    refreshMs = await readRefreshIntervalMs()
 
     // Restore the active view, the layout remembered per view and any pinned focus.
     const chosenView = state.view
@@ -278,11 +305,38 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
     await load({ refresh: true })
   }
 
+  async function syncShowClosed(): Promise<void> {
+    try {
+      showClosed = (await orca.settings.get('showClosed')) === true
+    } catch {
+      showClosed = false
+    }
+    elements.showClosed.checked = showClosed
+  }
+
+  /** `refreshIntervalMinutes`, clamped to at least one minute; five when unreadable. */
+  async function readRefreshIntervalMs(): Promise<number> {
+    try {
+      const minutes = await orca.settings.get('refreshIntervalMinutes')
+      if (typeof minutes === 'number' && Number.isFinite(minutes)) {
+        return Math.max(MIN_REFRESH_MS, minutes * 60 * 1000)
+      }
+    } catch {
+      // Fall back to the default interval.
+    }
+    return DEFAULT_REFRESH_MS
+  }
+
+  async function applyRefreshInterval(): Promise<void> {
+    refreshMs = await readRefreshIntervalMs()
+    if (timer !== null) startTimer()
+  }
+
   function startTimer(): void {
     stopTimer()
     timer = setInterval(() => {
       if (document.visibilityState === 'visible') void load({ refresh: true })
-    }, SILENT_REFRESH_MS)
+    }, refreshMs)
   }
 
   function stopTimer(): void {

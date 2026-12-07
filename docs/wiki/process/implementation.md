@@ -6,7 +6,7 @@
 
 - T1–T10：`d555508`（插件骨架）到 `e0bd5ff`（窄栏、深色与截图验收），含 GraphQL `Actor.name` 修复 `29abf59`。
 - T11：本提交（安装、真实仓库冒烟、文档与验收记录）。
-- `orca plugin test .`：113 个测试、10 个测试文件全过。
+- `orca plugin test .`：123 个测试、11 个测试文件全过。
 - `orca plugin validate .`：通过。
 - `orca plugin check .`：通过（`board` 编辑器，11 个文件可加载）。
 
@@ -41,7 +41,7 @@
 
 已验证：open issue 默认显示；按 epic/父 issue 分组，未归入 epic 的单列一组；父子缩进、阻塞箭头、重复/相关虚线；默认隐藏已关闭并有开关；行尾 PR chip 与跨仓库 chip；状态、负责人、标签、子 issue 进度；聚焦布局入口。
 
-跨视图跳转（PR chip → PR 视图并聚焦）由 `tests/view-state.test.ts` 覆盖，实机没有用鼠标点过 chip。点击卡片打开 GitHub 的代码路径用 `orca.shell.openExternal`，实机点击未验证。
+跨视图跳转（PR chip → PR 视图并聚焦、issue chip → Issue 视图并聚焦）的状态变换由 `tests/view-state.test.ts` 和 `tests/review-fixes.test.ts` 覆盖；这只测纯状态函数，界面里 chip 到 `jump()` 的接线没有 DOM 单测，实机也没有用鼠标点过 chip。点击卡片打开 GitHub 的代码路径用 `orca.shell.openExternal`，实机点击未验证。
 
 ### PR 视图（28–43，基本验证）
 
@@ -81,6 +81,20 @@ issue 状态按“已关闭 / 待办 / 进行中 / 待评审”推导，PR 用 G
 
 - **跨仓库 chip 被右边缘裁切**：根因是 `.ghb-body` 使用默认 `content-box`，自身 padding 让内容比列宽多 20px，行尾被裁。改成全局 `box-sizing: border-box`；行尾 chip 允许换行，过长的跨仓库 chip 用省略号收缩。宽栏和 380px 窄栏都重新截图确认完整显示。
 - **ResizeObserver 警告**：所有观察器的回调本来就已延迟到 `requestAnimationFrame`；T11 把宽度观察从“被自己改布局的节点”改为观察不会变形的 `document.body`，并在挂载前跳过 0 宽度测量；PR 树的观察器也接入 `AbortSignal`，重绘时断开。本次会话重新加载、切视图/布局和多次截图后，`orca plugin logs` 没有新的 `ResizeObserver loop` 行（旧的一条早于 T10 的延迟修复）。
+
+## v0.1.0 code review 修复
+
+- **GraphQL 拆成四组独立查询**：issue 核心、issue 关系、PR 核心、PR 栈。关系组或栈组失败时记日志并把对应关系留空，核心数据照常返回；核心组失败才让整轮刷新返回错误。删掉查了不用的 `issueType`、`stateReason`、`stack.size`/`stack.baseRefName`，`Person.name` 不再从查询取。
+- **新增刷新命令**：`githubBoard.refresh`（「刷新关系看板」）由 worker 注册，向已打开的面板发 `board.refresh` 事件；面板收到后用 `refresh: true` 重新取数。
+- **面板跟随数据变化**：订阅 `storage.onDidChange` 与 `settings.onDidChange`。demo 开关变化重新取数；token、gh 授权、仓库覆盖变化重新取数；刷新间隔变化重建定时器；面板关闭（`pagehide`）时释放全部订阅和定时器。
+- **限流等待时间**：GraphQL 的 `RATE_LIMITED` 错误也会从响应的 `x-ratelimit-reset` 计算 `retryAfterMs`，界面已有的等待提示可以显示。
+- **刷新间隔设置生效**：静默刷新读 `refreshIntervalMinutes`，最小 1 分钟；worker 的缓存 TTL 原本就按同一设置计算。
+- **隐藏计数与空状态**：查询补不带 state 过滤的 `totalCount`，隐藏数 = 总数 − open 数；`empty` 仍按 open 数判断，open 为 0 时空状态会说明可能有已关闭项。
+- **PR 聚焦尾部 issue chip**：接到与 Issue 尾部 PR chip 相同的跨视图跳转，不再直接打开浏览器。
+- **Issue 聚焦点击语义**：节点卡片点击把焦点移到该节点（spec 用户故事 46），焦点卡片另给「在 GitHub 打开」按钮；依赖树仍是点行打开 GitHub、聚焦按钮换焦点。
+- **窄栏 PR 树**：行内保留「栈 n/m」「同 issue n/m」文字提示，配合左边框和缩进，380px 下关系不会被完全藏掉，也不横向溢出。
+- **重复实现收敛**：抽出 `src/ui/dom.ts`（元素构建、SVG 路径、取整）和 `src/ui/labels.ts`（issue/PR/评审状态中文标签、限流等待文案、空状态文案），6 个 UI 文件改用共享实现；统一同仓库判断与栈分组，`repoOverride` 只在一处读取；`prs.ts`/`pr-focus.ts` 改用 `board.ts` 的 `BoardSurface` 类型。
+- **未做**：`pr-focus` 的状态更新仍是原地修改对象，没有像 `issue-focus` 那样返回新对象。焦点状态由 `renderPrView` 持有、再由 `board.ts` 重新读取，改成纯函数需要同时打通两层回调，改动面比这次审查修复大，先保持现状。
 
 ## 已知限制
 
