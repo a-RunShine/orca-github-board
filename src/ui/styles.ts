@@ -669,16 +669,6 @@ export const STYLES = `
     position: relative;
   }
 
-  .ghb-tree-layer {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    pointer-events: none;
-    z-index: 6;
-    overflow: visible;
-  }
-
   .ghb-issue-group {
     position: relative;
     z-index: 5;
@@ -734,6 +724,7 @@ export const STYLES = `
     padding: 6px 14px 6px calc(12px + var(--depth, 0) * 16px);
     border-bottom: 1px solid var(--ghb-line-soft);
     cursor: pointer;
+    transition: background 0.12s, opacity 0.12s;
   }
 
   .ghb-issue-group-rows .ghb-issue-row:last-child {
@@ -748,6 +739,59 @@ export const STYLES = `
   .ghb-issue-row:focus-visible {
     outline: 2px solid var(--ghb-accent-3);
     outline-offset: -2px;
+  }
+
+  /* The title and its relation chips share the flexible middle column, so the
+     chips wrap under the title instead of pushing the row wider. */
+  .ghb-issue-main {
+    flex: 1 1 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+  }
+
+  .ghb-issue-title-line {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+  }
+
+  /* Local relation spotlight: the active row, its direct neighbours, and the rest. */
+  .ghb-issue-row[data-active="true"] {
+    background: var(--ghb-accent-bg);
+  }
+
+  .ghb-issue-row[data-related="true"][data-relation="in"] {
+    background: var(--ghb-danger-bg);
+    box-shadow: inset 3px 0 0 var(--ghb-danger);
+  }
+
+  .ghb-issue-row[data-related="true"][data-relation="out"] {
+    background: var(--ghb-accent-bg);
+    box-shadow: inset 3px 0 0 var(--ghb-accent);
+  }
+
+  .ghb-issue-row[data-related="true"][data-relation="duplicate"],
+  .ghb-issue-row[data-related="true"][data-relation="related"] {
+    background: rgba(127, 127, 127, 0.1);
+    box-shadow: inset 3px 0 0 var(--ghb-soft);
+  }
+
+  .ghb-issue-row[data-dim="true"] {
+    opacity: 0.45;
+  }
+
+  .ghb-issue-row.ghb-flash {
+    animation: ghb-issue-flash 1.1s ease;
+  }
+
+  @keyframes ghb-issue-flash {
+    0%,
+    35% {
+      background: var(--ghb-warn-bg-strong);
+    }
   }
 
   .ghb-issue-number {
@@ -926,6 +970,66 @@ export const STYLES = `
     white-space: nowrap;
   }
 
+  /* Inline relations: red points at blockers, blue at blocked issues, grey at
+     duplicate / related. Cross-repository chips are dashed and monospace. */
+  .ghb-issue-rel {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 3px;
+    min-width: 0;
+  }
+
+  .ghb-rel-chip {
+    display: inline-flex;
+    align-items: center;
+    max-width: 100%;
+    height: 16px;
+    padding: 0 5px;
+    border: 1px solid;
+    border-radius: 4px;
+    font-family: inherit;
+    font-size: 9.5px;
+    line-height: 1;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+
+  .ghb-rel-chip:hover {
+    filter: brightness(0.96);
+    text-decoration: underline;
+  }
+
+  .ghb-rel-chip:focus-visible {
+    outline: 2px solid var(--ghb-accent-3);
+    outline-offset: 1px;
+  }
+
+  .ghb-rel-in {
+    color: var(--ghb-danger);
+    border-color: var(--ghb-danger-border);
+    background: var(--ghb-danger-bg);
+  }
+
+  .ghb-rel-out {
+    color: var(--ghb-accent);
+    border-color: var(--ghb-accent-border);
+    background: var(--ghb-accent-bg-chip);
+  }
+
+  .ghb-rel-soft {
+    color: var(--ghb-muted);
+    border-color: var(--ghb-line);
+    background: transparent;
+  }
+
+  .ghb-rel-cross {
+    overflow: hidden;
+    border-style: dashed;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    text-overflow: ellipsis;
+  }
+
   .ghb-issue-empty {
     margin: 8px 0;
     padding: 24px 16px;
@@ -938,21 +1042,6 @@ export const STYLES = `
     margin: 0;
     font-size: 10px;
     color: var(--ghb-muted);
-  }
-
-  .ghb-edge-blocks {
-    stroke: var(--ghb-danger);
-    stroke-width: 1.4;
-  }
-
-  .ghb-edge-soft {
-    stroke: var(--ghb-soft);
-    stroke-width: 1.1;
-    stroke-dasharray: 4 3;
-  }
-
-  .ghb-arrow-head {
-    fill: var(--ghb-danger);
   }
 
   .ghb-issue-view[data-narrow="true"] .ghb-issue-labels,
@@ -978,6 +1067,17 @@ export const STYLES = `
 
   .ghb-issue-view[data-narrow="true"] .ghb-issue-number {
     min-width: 30px;
+  }
+
+  /* At 380px the chips wrap inside the flexible middle column and shrink one step. */
+  .ghb-issue-view[data-narrow="true"] .ghb-rel-chip {
+    height: 15px;
+    padding: 0 4px;
+    font-size: 9px;
+  }
+
+  .ghb-issue-view[data-narrow="true"] .ghb-issue-title-line {
+    gap: 5px;
   }
 
   /* --- PR dependency tree (T5) --- */

@@ -140,15 +140,20 @@ function toIssueNode(
   openPrsByIssue: Map<number, RawPullRequest[]>
 ): IssueNode {
   const crossRepoRefs: string[] = []
-  const cross = (ref: RawIssueRef): void => {
+  const pushCross = (ref: RawIssueRef, list: string[]): void => {
     const repo = ref.repository?.nameWithOwner
-    if (repo) pushUnique(crossRepoRefs, `${repo}#${ref.number}`)
+    if (repo) pushUnique(list, `${repo}#${ref.number}`)
   }
-  const sameNumbers = (nodes: RawIssueRef[] | undefined): number[] => {
+  const cross = (ref: RawIssueRef): void => pushCross(ref, crossRepoRefs)
+  /** Same-repository numbers; cross-repository refs join the generic tail and the optional specific list. */
+  const sameNumbers = (nodes: RawIssueRef[] | undefined, crossList?: string[]): number[] => {
     const numbers: number[] = []
     for (const ref of nodes ?? []) {
       if (isSameRepo(ref, index.repoFullName)) pushUnique(numbers, ref.number)
-      else cross(ref)
+      else {
+        cross(ref)
+        if (crossList && crossList !== crossRepoRefs) pushCross(ref, crossList)
+      }
     }
     return numbers
   }
@@ -160,8 +165,10 @@ function toIssueNode(
     else cross(parent)
   }
   const subIssues = sameNumbers(issue.subIssues?.nodes)
-  const blockedBy = sameNumbers(issue.blockedBy?.nodes)
-  const blocking = sameNumbers(issue.blocking?.nodes)
+  const crossRepoBlockedBy: string[] = []
+  const crossRepoBlocking: string[] = []
+  const blockedBy = sameNumbers(issue.blockedBy?.nodes, crossRepoBlockedBy)
+  const blocking = sameNumbers(issue.blocking?.nodes, crossRepoBlocking)
   const duplicateOf = issue.duplicateOf
   let duplicateNumber: number | null = null
   if (duplicateOf) {
@@ -189,6 +196,8 @@ function toIssueNode(
     ...(progress ? { subIssueProgress: progress } : {}),
     blockedBy,
     blocking,
+    ...(crossRepoBlockedBy.length > 0 ? { crossRepoBlockedBy } : {}),
+    ...(crossRepoBlocking.length > 0 ? { crossRepoBlocking } : {}),
     duplicateOf: duplicateNumber,
     relatesTo,
     closedByPrs,
