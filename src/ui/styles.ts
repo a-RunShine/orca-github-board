@@ -95,6 +95,76 @@ export const STYLES = `
     opacity: 0.6;
   }
 
+  .ghb-switches {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .ghb-seg {
+    display: inline-flex;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--orca-border, #d0d7de);
+    border-radius: 7px;
+    background: rgba(127, 127, 127, 0.07);
+  }
+
+  .ghb-seg-btn {
+    padding: 2px 9px;
+    border: 0;
+    border-radius: 5px;
+    background: transparent;
+    color: var(--orca-muted-foreground, #6b7280);
+    font: inherit;
+    font-size: 11px;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+
+  .ghb-seg-btn:hover {
+    color: var(--orca-foreground, #1f2328);
+  }
+
+  .ghb-seg-btn[aria-pressed="true"] {
+    background: rgba(127, 127, 127, 0.22);
+    color: var(--orca-foreground, #1f2328);
+    font-weight: 600;
+  }
+
+  .ghb-jump-notice {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin: 0 0 12px;
+    padding: 8px 10px;
+    border: 1px solid var(--orca-border, #d0d7de);
+    border-left: 3px solid #b4573a;
+    border-radius: 8px;
+    background: rgba(180, 87, 58, 0.08);
+    font-size: 12px;
+  }
+
+  .ghb-notice-text {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .ghb-notice-open,
+  .ghb-notice-dismiss {
+    flex: none;
+    padding: 2px 9px;
+    border: 1px solid var(--orca-border, #d0d7de);
+    border-radius: 6px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-size: 11px;
+    cursor: pointer;
+  }
+
   .ghb-stale {
     margin: 0 0 14px;
     padding: 8px 10px;
@@ -370,6 +440,12 @@ export const STYLES = `
 
   .ghb-root[data-surface="panel"] .ghb-subtitle {
     display: none;
+  }
+
+  /* The view / layout switches stay visible in the narrow panel, on their own row. */
+  .ghb-root[data-surface="panel"] .ghb-switches {
+    order: 3;
+    width: 100%;
   }
 
   .ghb-root[data-surface="panel"] .ghb-body {

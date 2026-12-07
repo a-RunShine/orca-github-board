@@ -113,6 +113,10 @@ export type IssueFocusOptions = {
   onStateChange?: (state: IssueFocusState) => void
   /** Shows the "退出聚焦" action when the host can switch back to the tree layout. */
   onExit?: () => void
+  /** Lets the host own the back step, so history stays in the shared view state. */
+  onBack?: () => void
+  /** Called by a tail PR card; the board switches to the PR view and focuses it. */
+  onPrChip?: (number: number) => void
 }
 
 /**
@@ -209,7 +213,10 @@ function crumbs(
   back.type = 'button'
   back.disabled = !canGoBack(state)
   back.title = canGoBack(state) ? '回到上一个焦点' : '已经在起点'
-  back.addEventListener('click', () => apply(focusBack(state)))
+  back.addEventListener('click', () => {
+    if (options.onBack) options.onBack()
+    else apply(focusBack(state))
+  })
   bar.append(back)
 
   const trail = element('nav', 'ghb-focus-trail')
@@ -478,22 +485,23 @@ function tailStrip(
       )
     )
   } else {
-    for (const pr of prs) list.append(prCard(pr))
+    for (const pr of prs) list.append(prCard(pr, options.onPrChip))
   }
   section.append(list)
   return section
 }
 
-function prCard(pr: PrNode): HTMLElement {
+function prCard(pr: PrNode, onPrChip?: (number: number) => void): HTMLElement {
   const card = element('div', 'ghb-focus-node ghb-focus-pr')
   card.dataset.pr = String(pr.number)
   card.setAttribute('role', 'button')
   card.tabIndex = 0
-  card.title = pr.url
+  card.title = onPrChip ? `跳到 PR 视图并聚焦 #${pr.number}` : pr.url
   card.style.boxShadow = `inset 2px 0 0 ${RELATION_COLORS.closes}`
 
   const open = (): void => {
-    void orca.shell?.openExternal(pr.url)
+    if (onPrChip) onPrChip(pr.number)
+    else void orca.shell?.openExternal(pr.url)
   }
   card.addEventListener('click', open)
   card.addEventListener('keydown', (event) => {

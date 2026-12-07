@@ -7,6 +7,8 @@ export type IssueViewOptions = {
   signal?: AbortSignal
   /** Called by a row's 聚焦 button; the board switches to the focus layout. */
   onFocus?: (number: number) => void
+  /** Called by a row's PR chip; the board switches to the PR view and focuses it. */
+  onPrChip?: (number: number) => void
 }
 
 const SVG_NS = 'http://www.w3.org/2000/svg'
@@ -252,6 +254,10 @@ function fillIssueRow(
     chip.title = pr ? `PR #${number}：${pr.title}` : `PR #${number}`
     chip.addEventListener('click', (event) => {
       event.stopPropagation()
+      if (options.onPrChip) {
+        options.onPrChip(number)
+        return
+      }
       void orca.shell?.openExternal(pr?.url ?? `${model.repo.url}/pull/${number}`)
     })
     tail.append(chip)

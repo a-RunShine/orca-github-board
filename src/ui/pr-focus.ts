@@ -14,6 +14,8 @@ export type PrFocusRenderOptions = {
   onFocusChange?: () => void
   /** Called when the breadcrumb asks to leave the focus layout for the tree. */
   onShowTree?: () => void
+  /** Called by a tail issue chip; the board switches to the Issue view and focuses it. */
+  onIssueChip?: (number: number) => void
 }
 
 const MAX_HISTORY = 20
@@ -131,7 +133,7 @@ export function renderPrFocus(
   )
 
   view.append(main)
-  view.append(tailGroup(neighbourhood.tail, model))
+  view.append(tailGroup(neighbourhood.tail, model, options.onIssueChip))
   view.append(minimap(model, state, repaint))
   observeWidth(view, options.signal)
   return view
@@ -326,7 +328,11 @@ function centerCard(node: PrNode): HTMLElement {
   return card
 }
 
-function tailGroup(issueNumbers: number[], model: BoardModel): HTMLElement {
+function tailGroup(
+  issueNumbers: number[],
+  model: BoardModel,
+  onIssueChip?: (number: number) => void
+): HTMLElement {
   const section = element('section', 'ghb-focus-tail')
   const head = element('div', 'ghb-focus-col-head')
   head.append(
@@ -351,6 +357,10 @@ function tailGroup(issueNumbers: number[], model: BoardModel): HTMLElement {
       )
     )
     chip.addEventListener('click', () => {
+      if (onIssueChip) {
+        onIssueChip(number)
+        return
+      }
       void orca.shell?.openExternal(issue?.url ?? `${model.repo.url}/issues/${number}`)
     })
     list.append(chip)
