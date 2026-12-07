@@ -20,4 +20,4 @@
 
 ## 未决
 
-- [UI 形态](open-questions/ui-shape.md) — 已选 C+B、Issue/PR 分开、双布局；入口待定
+- [UI 形态](open-questions/ui-shape.md) — 已选 C+B、Issue/PR 分开、双布局、双入口；剩状态/token/跨仓库

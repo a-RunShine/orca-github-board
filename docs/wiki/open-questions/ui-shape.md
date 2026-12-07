@@ -49,4 +49,17 @@
 
 2026-12-07：据此的建议：两个入口都做——编辑器标签页为主（命令/快捷键，1 个动作，自动创建隐藏指针文件），右侧栏为辅（点图标，随时可见）。如果用户坚持「+」入口，可再加 `newFiles`，但会在仓库根留下 `untitled.ghboard`。用户尚未就此拍板。
 
+2026-12-07：上述仍未定项的回答：
+
+- 入口：两个都做，编辑器标签页为主，右侧栏为辅。见 [ADR-0004](../../adr/0004-two-entries-editor-primary.md)。
+- PR 视图的依赖树：按 PR 栈分组；不在栈里的按关联 issue 分组；没有 issue 的放「独立 PR」。
+- 聚焦视图第一次看谁：PR 先看当前分支的 PR，没有就最近更新的 open PR，再没有就空状态；Issue 优先刚选中的，否则最近更新的 open issue。
+- 默认布局：首次 Issue = 依赖树、PR = 聚焦视图；之后记住每个视图上次的选择。
+
+2026-12-07：仍未定：
+
+- 状态徽章的来源：GitHub 的 `Issue.status`（公共预览）/ Projects v2 的 Status / 自己从 open-closed 和关联 PR 推导 / 只显示 open-closed。
+- token 获取方式：自动读本机 `gh auth token` / 手动粘贴。
+- 跨仓库关联是否显示（例如另一个仓库的 PR 关闭了本仓库的 issue）。
+
 相关：[项目一句话](../project/brief.md)、[仓库绑定](../decisions/repo-binding.md)、[Orca 插件能力](../subsystems/orca-plugin-sdk.md)、[词汇表](../../../GLOSSARY.md)、[ADR-0001](../../adr/0001-split-issue-and-pr-views.md)。
