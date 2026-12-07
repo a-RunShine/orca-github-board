@@ -1,4 +1,5 @@
 import type { RelationEdge } from '../worker/model.ts'
+import { round } from './dom.ts'
 
 /**
  * Pure geometry and colour planning for the wide-page dependency rail (原型 C).
@@ -320,10 +321,6 @@ export function orthoPath(
     `Q ${round(lane)} ${round(toY)} ${round(bendX)} ${round(toY)}`,
     `L ${round(startX)} ${round(toY)}`
   ].join(' ')
-}
-
-function round(value: number): number {
-  return Math.round(value * 10) / 10
 }
 
 function ascending(left: number, right: number): number {

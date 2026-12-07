@@ -150,6 +150,8 @@ export function demoRawData(): RawGitHubData {
       parent: same(101),
       subIssues: { nodes: [same(110)] },
       subIssuesSummary: { total: 1, completed: 0 },
+      // A soft duplicate relation, so the 重复 #x chip has synthetic data.
+      duplicateOf: same(110),
       closedByPullRequestsReferences: { nodes: [{ number: 203, state: 'OPEN' }] },
       updatedAt: '2026-12-03T08:40:00Z'
     }),
@@ -223,6 +225,8 @@ export function demoRawData(): RawGitHubData {
     issue(113, '窄栏信息压缩', {
       assignees: { nodes: [PEOPLE.wu] },
       labels: { nodes: [LABELS.area, LABELS.perf] },
+      // The closed #90 no longer blocks it, so the execution order ignores the edge.
+      blockedBy: { nodes: [same(90)] },
       relatesTo: { nodes: [same(112), ref(7, 'another-org', 'design')] },
       updatedAt: '2026-11-27T17:20:00Z'
     }),

@@ -1,6 +1,14 @@
 import type { BoardModel, IssueNode, IssueWaveGroup, Wave } from '../worker/model.ts'
 import type { BoardSurface } from './board.ts'
 import { element } from './dom.ts'
+import {
+  addRelationChip,
+  epicRoot,
+  NARROW_WIDTH,
+  openReference,
+  peopleText,
+  watchBodyWidth
+} from './issue-shared.ts'
 import { ISSUE_WORK_STATE_LABELS, issueEmptyText } from './labels.ts'
 
 export type WaveViewOptions = {
@@ -10,8 +18,6 @@ export type WaveViewOptions = {
   /** Called by a row's 聚焦 button; the board switches to the focus layout. */
   onFocus?: (number: number) => void
 }
-
-const NARROW_WIDTH = 480
 
 type RenderContext = {
   model: BoardModel
@@ -74,26 +80,12 @@ export function renderWaveView(model: BoardModel, options: WaveViewOptions): HTM
   )
 
   // Same narrow rule as the tree: watch the frame, never the box this render mutates.
-  let scheduled = false
   const narrow = (): void => {
-    if (scheduled) return
-    scheduled = true
-    const fire = (): void => {
-      scheduled = false
-      if (!view.isConnected || view.clientWidth <= 0) return
-      const value = view.clientWidth < NARROW_WIDTH ? 'true' : 'false'
-      if (view.dataset.narrow !== value) view.dataset.narrow = value
-    }
-    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(fire)
-    else queueMicrotask(fire)
+    if (!view.isConnected || view.clientWidth <= 0) return
+    const value = view.clientWidth < NARROW_WIDTH ? 'true' : 'false'
+    if (view.dataset.narrow !== value) view.dataset.narrow = value
   }
-
-  if (typeof ResizeObserver === 'function') {
-    const widthObserver = new ResizeObserver(narrow)
-    widthObserver.observe(document.body)
-    options.signal?.addEventListener('abort', () => widthObserver.disconnect())
-  }
-  narrow()
+  watchBodyWidth(narrow, options.signal)
 
   return view
 }
@@ -108,7 +100,7 @@ function renderWaveGroup(
   const section = element('section', 'ghb-issue-group ghb-wave-group')
   section.dataset.kind = group.kind
 
-  const root = epicRootOf(group.key)
+  const root = epicRoot(group.key)
   const marker = group.kind === 'epic' ? (root === null ? '#' : `#${root}`) : '⌂'
   const head = element('div', 'ghb-issue-group-head')
   head.append(
@@ -194,7 +186,7 @@ function renderWaveRow(
       ISSUE_WORK_STATE_LABELS[issue.workState]
     )
   )
-  row.append(element('span', 'ghb-issue-people', peopleText(issue)))
+  row.append(element('span', 'ghb-issue-people', peopleText(issue.assignees)))
 
   if (context.options.onFocus) {
     const focusButton = element('button', 'ghb-focus-btn', '聚焦')
@@ -218,18 +210,7 @@ function relationChips(issue: IssueNode, context: RenderContext): HTMLElement | 
   const line = element('span', 'ghb-issue-rel')
 
   const chip = (className: string, text: string, title: string, onClick: () => void): void => {
-    const node = element('button', `ghb-rel-chip ${className}`, text)
-    node.type = 'button'
-    node.title = title
-    node.setAttribute('aria-label', title)
-    node.addEventListener('click', (event) => {
-      event.stopPropagation()
-      onClick()
-    })
-    node.addEventListener('keydown', (event) => {
-      event.stopPropagation()
-    })
-    line.append(node)
+    addRelationChip(line, className, text, title, onClick)
   }
 
   for (const number of issue.blockedBy) {
@@ -272,28 +253,6 @@ function createJump(view: HTMLElement, model: BoardModel): (number: number) => v
     setTimeout(() => row.classList.remove('ghb-flash'), 1200)
     row.focus({ preventScroll: true })
   }
-}
-
-/** `owner/repo#N` → the issue URL in that repository. A malformed ref does nothing. */
-function openReference(reference: string): void {
-  const hash = reference.lastIndexOf('#')
-  if (hash <= 0) return
-  const repo = reference.slice(0, hash)
-  const number = reference.slice(hash + 1)
-  if (!/^\d+$/.test(number)) return
-  void orca.shell?.openExternal(`https://github.com/${repo}/issues/${number}`)
-}
-
-function peopleText(issue: IssueNode): string {
-  if (issue.assignees.length === 0) return '未分配'
-  return issue.assignees.map((person) => person.name ?? person.login).join('、')
-}
-
-/** The epic root number stored in a group key such as `epic:18`. */
-function epicRootOf(key: string): number | null {
-  if (!key.startsWith('epic:')) return null
-  const number = Number(key.slice('epic:'.length))
-  return Number.isFinite(number) ? number : null
 }
 
 function emptyState(model: BoardModel, options: WaveViewOptions): HTMLElement {

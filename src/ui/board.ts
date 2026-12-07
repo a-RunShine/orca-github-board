@@ -7,7 +7,8 @@ import {
   normalizeIssueFocus,
   renderIssueFocus
 } from './issue-focus.ts'
-import { renderIssueView, WIDE_WIDTH } from './issues.ts'
+import { isWidePage } from './issue-shared.ts'
+import { renderIssueView } from './issues.ts'
 import { renderPrView, type PrViewState } from './prs.ts'
 import { renderWaveView } from './waves.ts'
 import { followTheme, installFrameStyles } from './styles.ts'
@@ -278,9 +279,9 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
   const elements = buildShell(root, options.surface)
   showLoading(elements)
 
-  // Wide-page measurement for the line toggle; the issue tree measures the same
-  // body width independently, so both agree on the 900px breakpoint.
-  let wide = document.body.clientWidth >= WIDE_WIDTH
+  // Wide-page measurement for the line toggle; the issue tree reads the same
+  // helper, so both agree on the 900px breakpoint.
+  let wide = isWidePage()
   let state = emptyViewState()
   renderControls(elements, state, wide)
 
@@ -353,7 +354,7 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
       scheduled = true
       const fire = (): void => {
         scheduled = false
-        const next = document.body.clientWidth >= WIDE_WIDTH
+        const next = isWidePage()
         if (next === wide) return
         wide = next
         renderControls(elements, state, wide)

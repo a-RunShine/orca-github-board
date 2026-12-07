@@ -1,6 +1,15 @@
 import type { BoardModel, IssueGroup, IssueNode } from '../worker/model.ts'
 import type { BoardSurface } from './board.ts'
 import { element, round, svgElement, svgPath } from './dom.ts'
+import {
+  addRelationChip,
+  epicRoot,
+  isWidePage,
+  NARROW_WIDTH,
+  openReference,
+  peopleText,
+  watchBodyWidth
+} from './issue-shared.ts'
 import { ISSUE_WORK_STATE_LABELS, issueEmptyText } from './labels.ts'
 import {
   laneX,
@@ -11,7 +20,8 @@ import {
   RAIL_START_X,
   RAIL_WIDTH,
   visibleBlocks,
-  type RailBlock
+  type RailBlock,
+  type RailPlacement
 } from './rail.ts'
 
 export type IssueViewOptions = {
@@ -31,11 +41,6 @@ export type IssueViewOptions = {
   /** Called by a row's PR chip; the board switches to the PR view and focuses it. */
   onPrChip?: (number: number) => void
 }
-
-const NARROW_WIDTH = 480
-
-/** The Issue tree's wide-page threshold; the relation-line toggle is wide-only. */
-export const WIDE_WIDTH = 900
 
 /**
  * Where a curve meets a row. The stylesheet reserves 76px of left padding on a
@@ -63,6 +68,8 @@ type RowInteractions = {
   togglePin(number: number): void
   /** Esc clears the pin without moving focus. */
   clearPin(): void
+  /** Paints the current row state; setup calls it once to restore a stored pin. */
+  apply(): void
 }
 
 type InteractionOptions = {
@@ -107,7 +114,8 @@ export function renderIssueView(model: BoardModel, options: IssueViewOptions): H
   // appears when the toggle is on, the page is wide, and there is at least one
   // visible blocking edge; a rail with no edges would just reserve dead space.
   const railBlocks = options.rail === true ? visibleBlocks(model.edges, byNumber.keys()) : []
-  const railOn = options.rail === true && railBlocks.length > 0
+  const railWanted = railBlocks.length > 0
+  let railOn = railWanted && isWidePage()
   const rail = element('div', 'ghb-rail')
   rail.hidden = !railOn
   const railSvg = svgElement('svg', 'ghb-rail-svg')
@@ -139,22 +147,28 @@ export function renderIssueView(model: BoardModel, options: IssueViewOptions): H
   }
 
   content.append(layer)
-  if (railOn) content.append(rail)
+  // The rail stays in the DOM when its toggle is on, so resizing from narrow to
+  // wide can reveal it; `hidden` and the wide flag do the actual gating.
+  if (railWanted) content.append(rail)
   tree.append(content)
   view.append(tree)
   view.dataset.lines = options.lines === true ? 'true' : 'false'
   view.dataset.rail = railOn ? 'true' : 'false'
-  const legend =
-    options.lines === true
+
+  // The legend describes what is actually drawn: a persisted toggle on a narrow
+  // page must not advertise lines or a rail the layout is not showing.
+  const legend = element('p', 'ghb-issue-legend')
+  const updateLegend = (): void => {
+    const linesOn = options.lines === true && isWidePage()
+    const text = linesOn
       ? '红色线 = 谁阻塞它 · 蓝色线 = 它阻塞谁 · 每次只画悬停或钉住的那一行 · 钉住后滚动时线不消失'
       : '红色 chip = 被 #x 阻塞 · 蓝色 chip = 阻塞 #x · 灰色 chip = 重复 / 相关 · 悬停或聚焦一行高亮相关行'
-  view.append(
-    element(
-      'p',
-      'ghb-issue-legend',
-      railOn ? `${legend} · 右侧轨道 = 所有阻塞边，悬停一行高亮它的边` : legend
-    )
-  )
+    legend.textContent = railOn
+      ? `${text} · 依赖轨道 = 所有阻塞边，悬停一行高亮它的边`
+      : text
+  }
+  updateLegend()
+  view.append(legend)
 
   const deferred = (run: () => void): (() => void) => {
     let queued = false
@@ -183,35 +197,32 @@ export function renderIssueView(model: BoardModel, options: IssueViewOptions): H
     options.signal?.addEventListener('abort', () => contentObserver.disconnect())
   }
 
+  // A restored pin paints its lines, and also needs its row state: apply() sets
+  // data-pinned / data-active / data-dim once the rows exist, before the paint.
+  if (options.lines === true) interactions.apply()
+
   // The width check watches the frame, the one box this render never mutates,
   // so flipping the layout cannot feed back into its own observation.
-  let scheduled = false
   const measure = (): void => {
-    if (scheduled) return
-    scheduled = true
-    const fire = (): void => {
-      scheduled = false
-      if (!view.isConnected || view.clientWidth <= 0) return
-      const narrowValue = view.clientWidth < NARROW_WIDTH ? 'true' : 'false'
-      if (view.dataset.narrow !== narrowValue) view.dataset.narrow = narrowValue
-      const wideValue = widePage() ? 'true' : 'false'
-      if (view.dataset.wide !== wideValue) {
-        view.dataset.wide = wideValue
-        // The gutter and the painted lines both depend on this flag.
-        paint()
-      }
+    if (!view.isConnected || view.clientWidth <= 0) return
+    const narrowValue = view.clientWidth < NARROW_WIDTH ? 'true' : 'false'
+    if (view.dataset.narrow !== narrowValue) view.dataset.narrow = narrowValue
+    const wide = isWidePage()
+    const nextRailOn = railWanted && wide
+    if (nextRailOn !== railOn) {
+      railOn = nextRailOn
+      rail.hidden = !railOn
+      view.dataset.rail = railOn ? 'true' : 'false'
+      if (!railOn) railSvg.replaceChildren()
     }
-    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(fire)
-    else queueMicrotask(fire)
-  }
-
-  if (typeof ResizeObserver === 'function') {
-    const widthObserver = new ResizeObserver(measure)
-    widthObserver.observe(document.body)
-    options.signal?.addEventListener('abort', () => widthObserver.disconnect())
+    const wideValue = wide ? 'true' : 'false'
+    if (view.dataset.wide !== wideValue) view.dataset.wide = wideValue
+    // The legend and the gutter both follow the effective wide mode.
+    updateLegend()
+    paint()
   }
   // Measure first, so the gutter flag is set before the first paint frame.
-  measure()
+  watchBodyWidth(measure, options.signal)
   paint()
 
   // Esc releases the pin while this tree is mounted; a fresh render adds a new one.
@@ -226,11 +237,6 @@ export function renderIssueView(model: BoardModel, options: IssueViewOptions): H
   }
 
   return view
-}
-
-/** The relation-line toggle is wide-only; 900px is the Issue tree's breakpoint. */
-function widePage(): boolean {
-  return typeof document !== 'undefined' && document.body.clientWidth >= WIDE_WIDTH
 }
 
 function renderGroup(
@@ -359,7 +365,7 @@ function fillIssueRow(
   if (labels.childElementCount > 0) titleLine.append(labels)
   main.append(titleLine)
 
-  const relations = relationChips(issue, model, interactions)
+  const relations = relationChips(issue, interactions)
   if (relations) main.append(relations)
   row.append(main)
 
@@ -370,9 +376,7 @@ function fillIssueRow(
   )
   row.append(state)
 
-  row.append(
-    element('span', 'ghb-issue-people', peopleText(issue.assignees.map(personName)))
-  )
+  row.append(element('span', 'ghb-issue-people', peopleText(issue.assignees)))
 
   const progress = issue.subIssueProgress
   if (progress && progress.total > 0) {
@@ -459,7 +463,6 @@ function fillIssueRow(
  */
 function relationChips(
   issue: IssueNode,
-  model: BoardModel,
   interactions: RowInteractions
 ): HTMLElement | null {
   const line = element('span', 'ghb-issue-rel')
@@ -470,19 +473,7 @@ function relationChips(
     title: string,
     onClick: () => void
   ): void => {
-    const node = element('button', `ghb-rel-chip ${className}`, text)
-    node.type = 'button'
-    node.title = title
-    node.setAttribute('aria-label', title)
-    node.addEventListener('click', (event) => {
-      event.stopPropagation()
-      onClick()
-    })
-    // Keep Enter / Space on the chip from also activating the row's open action.
-    node.addEventListener('keydown', (event) => {
-      event.stopPropagation()
-    })
-    line.append(node)
+    addRelationChip(line, className, text, title, onClick)
   }
 
   for (const number of issue.blockedBy) {
@@ -500,7 +491,7 @@ function relationChips(
       'ghb-rel-in ghb-rel-cross',
       reference,
       `被 ${reference} 阻塞（跨仓库）；点击在 GitHub 打开`,
-      () => openReference(reference, model)
+      () => openReference(reference)
     )
   }
   for (const reference of issue.crossRepoBlocking ?? []) {
@@ -508,7 +499,7 @@ function relationChips(
       'ghb-rel-out ghb-rel-cross',
       reference,
       `本行阻塞 ${reference}（跨仓库）；点击在 GitHub 打开`,
-      () => openReference(reference, model)
+      () => openReference(reference)
     )
   }
   if (issue.duplicateOf !== null) {
@@ -526,36 +517,12 @@ function relationChips(
   return line.childElementCount > 0 ? line : null
 }
 
-/** `owner/repo#N` → the issue URL in that repository. A malformed ref does nothing. */
-function openReference(reference: string, model: BoardModel): void {
-  const hash = reference.lastIndexOf('#')
-  if (hash <= 0) return
-  const repo = reference.slice(0, hash)
-  const number = reference.slice(hash + 1)
-  if (!/^\d+$/.test(number)) return
-  void orca.shell?.openExternal(`https://github.com/${repo}/issues/${number}`)
-}
-
 function labelChip(name: string, color: string): HTMLElement {
   const chip = element('span', 'ghb-label')
   const dot = element('i', 'ghb-label-dot')
   dot.style.background = /^[0-9a-f]{6}$/i.test(color) ? `#${color}` : 'currentColor'
   chip.append(dot, document.createTextNode(name))
   return chip
-}
-
-function peopleText(names: string[]): string {
-  return names.length > 0 ? names.join('、') : '未分配'
-}
-
-function personName(person: { login: string; name: string | null }): string {
-  return person.name ?? person.login
-}
-
-function epicRoot(key: string): number | null {
-  if (!key.startsWith('epic:')) return null
-  const number = Number(key.slice('epic:'.length))
-  return Number.isFinite(number) ? number : null
 }
 
 /** Counts only visible ancestors, so a hidden middle issue does not leave a gap. */
@@ -737,7 +704,8 @@ function createRowInteractions(
     },
     clearPin() {
       setPinned(null)
-    }
+    },
+    apply
   }
 }
 
@@ -759,7 +727,7 @@ function paintActiveLines(
   enabled: boolean
 ): void {
   layer.replaceChildren()
-  if (!enabled || active === null || !widePage()) return
+  if (!enabled || active === null || !isWidePage()) return
 
   const issue = byNumber.get(active)
   if (!issue) return
@@ -855,7 +823,7 @@ function paintRail(
 ): void {
   svg.replaceChildren()
   const origin = content.getBoundingClientRect()
-  const placements: { number: number; y: number }[] = []
+  const placements: RailPlacement[] = []
   content.querySelectorAll<HTMLElement>('[data-issue]').forEach((row) => {
     const number = Number(row.dataset.issue)
     if (!Number.isFinite(number)) return

@@ -48,11 +48,14 @@ test('the demo fixture covers grouping, relations, stacks and every PR status', 
   assert.ok(model.issueGroups.some((group) => group.kind === 'epic'))
   assert.ok(model.issueGroups.some((group) => group.kind === 'orphan'))
 
-  // Hard and soft issue relations.
+  // Hard and soft issue relations, including a duplicate and a closed blocker.
   const kinds = new Set(model.edges.map((edge) => edge.kind))
   assert.ok(kinds.has('blocks'))
   assert.ok(kinds.has('relates'))
+  assert.ok(kinds.has('duplicate'))
   assert.equal(issue(109)?.blockedBy.includes(108), true)
+  assert.equal(issue(104)?.duplicateOf, 110)
+  assert.equal(issue(113)?.blockedBy.includes(90), true)
 
   // Cross-repository references stay chips.
   assert.equal(issue(113)?.crossRepoRefs.includes('another-org/design#7'), true)
@@ -112,6 +115,8 @@ test('the demo fixture shows deep execution-order waves, cross-epic blocking and
 
   // The fixture keeps one blocked pair in a cycle for the cycle hint.
   assert.ok(waves.some((wave) => wave.cycle === true))
+  // A blocker that is already closed no longer holds its dependent back.
+  assert.equal(waveOf(113).index, 1)
   // And one cross-repository blocker for the 外部阻塞 chip.
   assert.deepEqual(
     model.issues.find((issue) => issue.number === 103)?.crossRepoBlockedBy,
