@@ -9,6 +9,7 @@ import {
 } from './issue-focus.ts'
 import { renderIssueView } from './issues.ts'
 import { renderPrView, type PrViewState } from './prs.ts'
+import { renderWaveView } from './waves.ts'
 import { followTheme, installFrameStyles } from './styles.ts'
 import { shouldFollowWorkspace } from './workspace-follow.ts'
 import {
@@ -16,6 +17,7 @@ import {
   emptyViewState,
   focusItem,
   goBack,
+  isLayoutFor,
   jumpToIssue,
   jumpToPr,
   loadStoredViewState,
@@ -91,7 +93,8 @@ function buildShell(root: HTMLElement, surface: BoardSurface): Elements {
   ])
   const layout = segmented<BoardLayout>('布局', [
     { value: 'tree', text: '依赖树' },
-    { value: 'focus', text: '聚焦' }
+    { value: 'focus', text: '聚焦' },
+    { value: 'order', text: '执行顺序' }
   ])
   const switches = el('div', 'ghb-switches')
   switches.append(view.root, layout.root)
@@ -146,11 +149,11 @@ function renderControls(elements: Elements, state: BoardViewState): void {
     )
   }
   const layout = currentLayout(state)
-  for (const name of ['tree', 'focus'] as const) {
-    elements.layoutButtons[name].setAttribute(
-      'aria-pressed',
-      layout === name ? 'true' : 'false'
-    )
+  for (const name of ['tree', 'focus', 'order'] as const) {
+    const button = elements.layoutButtons[name]
+    // The execution-order layout belongs to the Issue view only.
+    button.hidden = !isLayoutFor(state.view, name)
+    button.setAttribute('aria-pressed', layout === name ? 'true' : 'false')
   }
 }
 
@@ -262,6 +265,7 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
   elements.viewButtons.pr.addEventListener('click', () => chooseView('pr'))
   elements.layoutButtons.tree.addEventListener('click', () => chooseLayout('tree'))
   elements.layoutButtons.focus.addEventListener('click', () => chooseLayout('focus'))
+  elements.layoutButtons.order.addEventListener('click', () => chooseLayout('order'))
   elements.follow.addEventListener('click', () => void unfixRepo())
 
   document.addEventListener('visibilitychange', () => {
@@ -597,6 +601,15 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
     elements.body.replaceChildren(...children)
   }
 
+  /** Row shortcut shared by the tree and execution-order layouts. */
+  function focusIssue(model: BoardModel, number: number): void {
+    state = focusItem(state, model, { kind: 'issue', number })
+    state = switchLayout(state, 'focus')
+    persistLayout()
+    renderControls(elements, state)
+    paintBody()
+  }
+
   function renderIssueSection(
     model: BoardModel,
     surface: BoardSurface,
@@ -616,17 +629,20 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
       })
     }
 
+    if (state.layouts.issue === 'order') {
+      return renderWaveView(model, {
+        surface,
+        showClosed,
+        signal,
+        onFocus: (number) => focusIssue(model, number)
+      })
+    }
+
     return renderIssueView(model, {
       surface,
       showClosed,
       signal,
-      onFocus: (number) => {
-        state = focusItem(state, model, { kind: 'issue', number })
-        state = switchLayout(state, 'focus')
-        persistLayout()
-        renderControls(elements, state)
-        paintBody()
-      },
+      onFocus: (number) => focusIssue(model, number),
       onPrChip: (number) => jump('pr', number)
     })
   }

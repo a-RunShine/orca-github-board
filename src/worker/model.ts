@@ -60,6 +60,17 @@ export type RelationEdge = {
 export type IssueGroup = { key: string; title: string; kind: 'epic' | 'orphan'; issueNumbers: number[] }
 export type PrGroup = { key: string; title: string; kind: 'stack' | 'issue' | 'standalone'; prNumbers: number[] }
 
+/** One parallel batch of the execution-order layout; `index` is global, starting at 1. */
+export type Wave = { index: number; issueNumbers: number[]; cycle?: boolean }
+
+/** The waves of one epic, or of the issues that have no epic parent. */
+export type IssueWaveGroup = {
+  key: string
+  title: string
+  kind: 'epic' | 'orphan'
+  waves: Wave[]
+}
+
 export type FocusNeighborhood = { focus: number; upstream: number[]; downstream: number[]; tail: number[] }
 
 export type BoardModel = {
@@ -71,6 +82,8 @@ export type BoardModel = {
   issues: IssueNode[]
   prs: PrNode[]
   issueGroups: IssueGroup[]
+  /** Execution-order waves, grouped by the same epic roots as `issueGroups`. */
+  issueWaveGroups?: IssueWaveGroup[]
   prGroups: PrGroup[]
   edges: RelationEdge[]
   issueFocus: Record<string, FocusNeighborhood>

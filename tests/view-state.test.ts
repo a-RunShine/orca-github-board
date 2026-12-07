@@ -317,6 +317,31 @@ test('bad stored view state falls back instead of breaking the board', async () 
   assert.deepEqual(stored.focus, { issue: null, pr: null })
 })
 
+test('the issue layout accepts order, while the PR layout stays two-valued', () => {
+  let state = initialState(sampleModel())
+
+  state = switchLayout(state, 'order')
+  assert.equal(currentLayout(state), 'order')
+
+  state = switchView(state, 'pr')
+  assert.equal(currentLayout(state), 'focus')
+  // PR never accepts the issue-only execution-order layout.
+  state = switchLayout(state, 'order')
+  assert.equal(currentLayout(state), 'focus')
+})
+
+test('a stored order layout is restored for the issue view only', async () => {
+  const storage = fakeStorage({
+    'view.issueLayout': 'order',
+    'view.prLayout': 'order'
+  })
+
+  const stored = await loadStoredLayouts(storage)
+
+  assert.deepEqual(stored, { issue: 'order' })
+  assert.equal(initialState(sampleModel(), stored).layouts.issue, 'order')
+})
+
 test('saving the active view writes its own key', async () => {
   const storage = fakeStorage()
 
