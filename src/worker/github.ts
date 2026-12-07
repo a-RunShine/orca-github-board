@@ -3,6 +3,12 @@ import { errorFromGraphql, errorFromHttp, networkError } from './errors.ts'
 
 export type RawPerson = { login: string; name?: string | null }
 
+/** An issue or PR reference that may point at another repository. */
+export type RawRef = {
+  number: number
+  repository?: { nameWithOwner: string } | null
+}
+
 export type RawIssue = {
   number: number
   title: string
@@ -12,10 +18,18 @@ export type RawIssue = {
   updatedAt: string
   assignees: { nodes: RawPerson[] }
   labels: { nodes: { name: string; color: string }[] }
-  parent: { number: number } | null
-  subIssues: { nodes: { number: number }[] }
+  parent: RawRef | null
+  subIssues: { nodes: RawRef[] }
+  subIssuesSummary?: { total: number; completed: number } | null
+  blockedBy?: { nodes: RawRef[] }
+  blocking?: { nodes: RawRef[] }
+  duplicateOf?: RawRef | null
+  relatesTo?: { nodes: RawRef[] }
+  closedByPullRequestsReferences?: { nodes: RawPullRequestRef[] }
   issueType?: { name: string } | null
 }
+
+export type RawPullRequestRef = RawRef & { state?: 'OPEN' | 'CLOSED' | 'MERGED' }
 
 export type RawPullRequest = {
   number: number
@@ -64,8 +78,16 @@ query BoardIssues($owner: String!, $name: String!, $states: [IssueState!], $curs
         updatedAt
         assignees(first: 10) { nodes { login name } }
         labels(first: 20) { nodes { name color } }
-        parent { number }
-        subIssues(first: 50) { nodes { number } }
+        parent { number repository { nameWithOwner } }
+        subIssues(first: 50) { nodes { number repository { nameWithOwner } } }
+        subIssuesSummary { total completed }
+        blockedBy(first: 50) { nodes { number repository { nameWithOwner } } }
+        blocking(first: 50) { nodes { number repository { nameWithOwner } } }
+        duplicateOf { number repository { nameWithOwner } }
+        relatesTo(first: 50) { nodes { number repository { nameWithOwner } } }
+        closedByPullRequestsReferences(first: 10) {
+          nodes { number state repository { nameWithOwner } }
+        }
         issueType { name }
       }
     }
