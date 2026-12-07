@@ -1,0 +1,4 @@
+node_modules/
+.orca/
+prototype/shots/
+.DS_Store
