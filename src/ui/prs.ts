@@ -231,6 +231,10 @@ function prRow(
   row.setAttribute('role', 'button')
   row.tabIndex = 0
   row.title = node.url
+  row.setAttribute(
+    'aria-label',
+    `#${node.number} ${node.title}，${STATUS_LABELS[node.status]}，${REVIEW_LABELS[node.reviewState]}`
+  )
   if (options.depth > 0) row.style.setProperty('--ghb-depth', String(options.depth))
 
   const open = () => openExternal(node.url)
@@ -339,6 +343,7 @@ function scheduleLines(view: HTMLElement, svg: SVGSVGElement, model: BoardModel)
   if (!tree) return
 
   let observer: ResizeObserver | null = null
+  let scheduled = false
 
   const draw = (): void => {
     if (!tree.isConnected) {
@@ -348,11 +353,22 @@ function scheduleLines(view: HTMLElement, svg: SVGSVGElement, model: BoardModel)
     drawLines(tree, svg, model)
   }
 
-  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(draw)
-  else draw()
+  // One frame of delay keeps the SVG writes from re-triggering the observer in a loop.
+  const schedule = (): void => {
+    if (scheduled) return
+    scheduled = true
+    const run = (): void => {
+      scheduled = false
+      draw()
+    }
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(run)
+    else queueMicrotask(run)
+  }
+
+  schedule()
 
   if (typeof ResizeObserver === 'function') {
-    observer = new ResizeObserver(draw)
+    observer = new ResizeObserver(schedule)
     observer.observe(tree)
   }
 }

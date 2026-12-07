@@ -2,13 +2,14 @@ import type { OrcaWorkerApi } from 'orca/worker'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import '../protocol.ts'
+import { VIEW_ACTIVE_KEY, VIEW_FOCUS_KEYS, VIEW_LAYOUT_KEYS } from '../storage-keys.ts'
 import { resolveToken } from './auth.ts'
 import { buildModel } from './build.ts'
 import { cacheMode, cacheTtlMs, isFresh, readCache, writeCache } from './cache.ts'
+import { demoModel, isDemoVariant, type DemoVariant } from './demo.ts'
 import { messageOf } from './errors.ts'
 import { fetchGitHubData } from './github.ts'
 import type { BoardError, BoardModel, BoardResult, RepoRef } from './model.ts'
-import { placeholderModel } from './model.ts'
 import {
   listWorkspaceRepos,
   readRepoOverride,
@@ -25,16 +26,19 @@ type OpenResult = { ok: true; path: string } | { ok: false; error: BoardError }
 export default function activate(orca: OrcaWorkerApi): void {
   orca.panels.handle('board.get', async (input, context) => {
     try {
-      const repo = await resolveTargetRepo(orca)
-      if (!repo.ok) return repo
-
+      const includeClosed = input?.includeClosed === true
       const demo =
         input?.demo === true || (input?.demo === undefined && (await readDemoFlag(orca)))
       if (demo) {
-        return { ok: true, model: placeholderModel(repo.repo, true) }
+        // Demo mode needs no workspace, token or network: the fixture goes through
+        // the same buildModel as real data so the screenshot set exercises real logic.
+        const variant = await readDemoVariant(orca)
+        return { ok: true, model: demoModel({ includeClosed, variant }) }
       }
 
-      const includeClosed = input?.includeClosed === true
+      const repo = await resolveTargetRepo(orca)
+      if (!repo.ok) return repo
+
       const currentBranch = await readCurrentBranch(orca)
       const withBranch = (model: BoardModel): BoardModel =>
         currentBranch ? { ...model, currentBranch } : model
@@ -82,7 +86,33 @@ export default function activate(orca: OrcaWorkerApi): void {
   })
 
   orca.panels.handle('board.setDemo', async (input) => {
-    await orca.storage.set('demo', input?.on === true)
+    const on = input?.on === true
+    await orca.storage.set('demo', on)
+    if (input?.variant && isDemoVariant(input.variant)) {
+      await orca.storage.set('demo.variant', input.variant)
+    } else {
+      // A bare `{on:true}` means the default fixture, not whatever ran last.
+      await orca.storage.delete('demo.variant')
+    }
+    return { ok: true }
+  })
+
+  orca.panels.handle('board.setUiState', async (input) => {
+    if (input?.view === 'issue' || input?.view === 'pr') {
+      await orca.storage.set(VIEW_ACTIVE_KEY, input.view)
+    }
+    if (input?.issueLayout === 'tree' || input?.issueLayout === 'focus') {
+      await orca.storage.set(VIEW_LAYOUT_KEYS.issue, input.issueLayout)
+    }
+    if (input?.prLayout === 'tree' || input?.prLayout === 'focus') {
+      await orca.storage.set(VIEW_LAYOUT_KEYS.pr, input.prLayout)
+    }
+    if (typeof input?.focus?.issue === 'number') {
+      await orca.storage.set(VIEW_FOCUS_KEYS.issue, input.focus.issue)
+    }
+    if (typeof input?.focus?.pr === 'number') {
+      await orca.storage.set(VIEW_FOCUS_KEYS.pr, input.focus.pr)
+    }
     return { ok: true }
   })
 
@@ -171,6 +201,15 @@ async function readDemoFlag(orca: OrcaWorkerApi): Promise<boolean> {
     return (await orca.storage.get('demo')) === true
   } catch {
     return false
+  }
+}
+
+async function readDemoVariant(orca: OrcaWorkerApi): Promise<DemoVariant> {
+  try {
+    const value = await orca.storage.get('demo.variant')
+    return isDemoVariant(value) ? value : 'default'
+  } catch {
+    return 'default'
   }
 }
 

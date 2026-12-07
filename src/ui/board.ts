@@ -15,7 +15,8 @@ import {
   goBack,
   jumpToIssue,
   jumpToPr,
-  loadStoredLayouts,
+  loadStoredViewState,
+  saveActiveView,
   saveLayout,
   switchLayout,
   switchView,
@@ -229,6 +230,8 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
   let busy = false
   let timer: ReturnType<typeof setInterval> | null = null
   let paintAbort: AbortController | null = null
+  // Focus pinned by `board.setUiState` (screenshots) or the last session; applied once.
+  let pinnedFocus: Record<BoardView, number | null> = { issue: null, pr: null }
 
   const retry = (): void => {
     void load({ refresh: true })
@@ -259,14 +262,16 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
     }
     elements.showClosed.checked = showClosed
 
-    // Restore the remembered layout per view; a missing key keeps the default.
+    // Restore the active view, the layout remembered per view and any pinned focus.
     const chosenView = state.view
     try {
-      state = emptyViewState(await loadStoredLayouts(orca.storage))
+      const stored = await loadStoredViewState(orca.storage)
+      state = emptyViewState(stored.layouts)
+      state = switchView(state, stored.view ?? chosenView)
+      pinnedFocus = stored.focus
     } catch {
       state = emptyViewState()
     }
-    state = switchView(state, chosenView)
     renderControls(elements, state)
 
     startTimer()
@@ -295,8 +300,10 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
   }
 
   function chooseView(view: BoardView): void {
+    const changed = state.view !== view
     state = switchView(state, view)
     renderControls(elements, state)
+    if (changed) persistActiveView()
     if (current) paintBody()
   }
 
@@ -318,6 +325,27 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
     }
   }
 
+  function persistActiveView(): void {
+    try {
+      void saveActiveView(orca.storage, state.view).catch(() => {})
+    } catch {
+      // Storage is best effort; the switch still works without remembering the view.
+    }
+  }
+
+  /** Applies the focus pinned before the first model, then forgets it. */
+  function applyPinnedFocus(model: BoardModel): void {
+    const issue = pinnedFocus.issue
+    if (issue !== null && model.issues.some((node) => node.number === issue)) {
+      state = { ...state, issueFocus: { focus: issue, history: [issue] } }
+    }
+    const pr = pinnedFocus.pr
+    if (pr !== null && model.prs.some((node) => node.number === pr)) {
+      state = { ...state, prFocus: { focus: pr, history: [pr] } }
+    }
+    pinnedFocus = { issue: null, pr: null }
+  }
+
   /** Cross-view chip jump: same model, no request; a filtered-out target gets a hint. */
   function jump(kind: BoardView, number: number): void {
     if (!current) return
@@ -333,8 +361,10 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
     }
 
     jumpNotice = null
+    const previousView = state.view
     state = outcome.state
     renderControls(elements, state)
+    if (state.view !== previousView) persistActiveView()
     persistLayout()
     paintBody()
   }
@@ -488,6 +518,7 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
 
     if (result.ok) {
       current = result.model
+      applyPinnedFocus(result.model)
       showModel(result.model)
     } else if (current) {
       // A failed refresh never drops what is already on screen; it only marks it stale.

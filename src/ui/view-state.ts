@@ -1,5 +1,10 @@
 import type { BoardModel } from '../worker/model.ts'
 import {
+  VIEW_ACTIVE_KEY,
+  VIEW_FOCUS_KEYS,
+  VIEW_LAYOUT_KEYS
+} from '../storage-keys.ts'
+import {
   createIssueFocusState,
   focusBack,
   focusIssue,
@@ -37,10 +42,7 @@ export type JumpOutcome = {
 }
 
 /** The storage keys each view's layout is remembered under. */
-export const VIEW_STORAGE_KEYS: Record<BoardView, string> = {
-  issue: 'view.issueLayout',
-  pr: 'view.prLayout'
-}
+export const VIEW_STORAGE_KEYS: Record<BoardView, string> = VIEW_LAYOUT_KEYS
 
 /** First open defaults: Issue opens as the dependency tree, PR as the focus layout. */
 export const DEFAULT_LAYOUTS: Record<BoardView, BoardLayout> = {
@@ -52,6 +54,61 @@ export const DEFAULT_LAYOUTS: Record<BoardView, BoardLayout> = {
 export type LayoutStorage = {
   get(key: string): Promise<unknown>
   set(key: string, value: string): Promise<void>
+}
+
+/** The wider seam for the active view and pinned focus, which store numbers too. */
+export type ViewStateStorage = {
+  get(key: string): Promise<unknown>
+  set(key: string, value: string | number): Promise<void>
+}
+
+/** Everything the board restores before its first render. */
+export type StoredViewState = {
+  view: BoardView | null
+  layouts: StoredLayouts
+  focus: Record<BoardView, number | null>
+}
+
+/** Restores the active view, both remembered layouts, and the pinned focus numbers. */
+export async function loadStoredViewState(
+  storage: ViewStateStorage
+): Promise<StoredViewState> {
+  const [view, layouts, issueFocus, prFocus] = await Promise.all([
+    readView(storage),
+    loadStoredLayouts(storage),
+    readFocus(storage, 'issue'),
+    readFocus(storage, 'pr')
+  ])
+  return { view, layouts, focus: { issue: issueFocus, pr: prFocus } }
+}
+
+/** Remembers which view was showing, so a reopened board lands where it was. */
+export async function saveActiveView(
+  storage: ViewStateStorage,
+  view: BoardView
+): Promise<void> {
+  await storage.set(VIEW_ACTIVE_KEY, view)
+}
+
+async function readView(storage: ViewStateStorage): Promise<BoardView | null> {
+  try {
+    const value = await storage.get(VIEW_ACTIVE_KEY)
+    return value === 'issue' || value === 'pr' ? value : null
+  } catch {
+    return null
+  }
+}
+
+async function readFocus(
+  storage: ViewStateStorage,
+  view: BoardView
+): Promise<number | null> {
+  try {
+    const value = await storage.get(VIEW_FOCUS_KEYS[view])
+    return typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : null
+  } catch {
+    return null
+  }
 }
 
 /** Restores remembered layouts; missing or invalid values fall back to the defaults. */
