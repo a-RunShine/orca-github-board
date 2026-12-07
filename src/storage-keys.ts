@@ -20,5 +20,8 @@ export const VIEW_FOCUS_KEYS: Record<BoardView, string> = {
 /** Wide-page Issue tree option: draw the active row's blocking edges. */
 export const VIEW_ISSUE_LINES_KEY = 'view.issueLines'
 
+/** Wide-page Issue tree option: draw every blocking edge in the right-hand rail. */
+export const VIEW_ISSUE_RAIL_KEY = 'view.issueRail'
+
 /** The row whose relation lines stay visible while scrolling; `null` means none. */
 export const VIEW_ISSUE_PINNED_KEY = 'view.issuePinned'

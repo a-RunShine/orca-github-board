@@ -47,7 +47,7 @@ orca plugin shot local.github-board --panel board --width 1200 --out docs/shots/
 - `stale.png`：`board.setDemo {"on":true,"variant":"stale"}`。
 - `error.png`：`board.setDemo {"on":false}`，再设一个仓库覆盖（`board.setRepoOverride`）但不提供 token。
 
-`board.setUiState` 写的就是界面平时记布局用的同一套 storage 键（`view.active`、`view.issueLayout`、`view.prLayout`、`view.focusIssue`、`view.focusPr`），没有另一套状态。`view.issueLayout` 可取 `tree`、`focus`、`order`；`view.prLayout` 仍只有 `tree`、`focus`。
+`board.setUiState` 写的就是界面平时记布局用的同一套 storage 键（`view.active`、`view.issueLayout`、`view.prLayout`、`view.focusIssue`、`view.focusPr`、`view.issueLines`、`view.issueRail`、`view.issuePinned`），没有另一套状态。`view.issueLayout` 可取 `tree`、`focus`、`order`；`view.prLayout` 仍只有 `tree`、`focus`。`view.issueLines`（显示关系线）和 `view.issueRail`（依赖轨道）只在宽页（≥900px）的依赖树里出现，默认都是 `false`。
 
 ## 执行顺序（v0.2.0，待补拍）
 
@@ -57,3 +57,12 @@ Issue 视图的第三种布局「执行顺序」用 `issueLayout=order` 复现�
 - `issues-order-narrow.png`：同上，380px。
 - `issues-order-cycle.png`：示例数据里成环的「未归入 epic」区块，宽页或聚焦该区块。
 - `issues-order-dark.png`：深色主题下的执行顺序，宽页。
+
+## 依赖轨道（v0.2.0，待补拍）
+
+宽页依赖树的「依赖轨道」开关用 `issueRail=true` 复现；窄页（380px）不显示轨道和开关。需要补拍：
+
+- `issues-rail-wide.png`：`view=issue`、`issueLayout=tree`、`issueRail=true`，示例数据，1200px。
+- `issues-rail-hover-wide.png`：同上，悬停或聚焦一行（示例数据里可用 `#108`），其余轨道边淡出。
+- `issues-rail-dark.png`：深色主题下的依赖轨道，宽页。
+- `issues-rail-narrow.png`：`issueRail=true`、380px，确认轨道和开关都不出现、没有横向溢出。

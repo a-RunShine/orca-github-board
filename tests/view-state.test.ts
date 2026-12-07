@@ -12,6 +12,8 @@ import {
   saveActiveView,
   saveIssueLines,
   saveIssuePinned,
+  saveIssueRail,
+  setIssueRail,
   saveLayout,
   setIssueLines,
   setIssuePinned,
@@ -430,4 +432,56 @@ test('turning relation lines off clears the pinned row', () => {
 
   assert.equal(off.issueLines, false)
   assert.equal(off.issuePinned, null)
+})
+
+// --- Dependency rail (C): wide-only global blocking overview ---
+
+test('the dependency rail starts off, independently of the relation lines', () => {
+  const state = initialState(sampleModel())
+
+  assert.equal(state.issueRail, false)
+  assert.equal(state.issueLines, false)
+})
+
+test('the rail toggle is restored from its own storage key', async () => {
+  const storage = fakeStorage({ 'view.issueRail': true })
+
+  const stored = await loadStoredViewState(storage)
+
+  assert.equal(stored.issueRail, true)
+})
+
+test('a non-boolean rail flag falls back to off', async () => {
+  const storage = fakeStorage({ 'view.issueRail': 'on' })
+
+  const stored = await loadStoredViewState(storage)
+
+  assert.equal(stored.issueRail, false)
+})
+
+test('saving the rail toggle writes one key and leaves the lines and pin alone', async () => {
+  const storage = fakeStorage()
+
+  await saveIssueRail(storage, true)
+
+  assert.deepEqual(storage.writes, ['view.issueRail'])
+  assert.equal(storage.data['view.issueRail'], true)
+  assert.equal(storage.data['view.issueLines'], undefined)
+})
+
+test('setIssueRail toggles only the rail flag', () => {
+  const start = initialState(sampleModel())
+  const withLines = setIssueLines(start, true)
+  const pinned = setIssuePinned(withLines, 2)
+
+  const on = setIssueRail(pinned, true)
+  assert.equal(on.issueRail, true)
+  assert.equal(on.issueLines, true)
+  assert.equal(on.issuePinned, 2)
+  assert.equal(setIssueRail(on, true), on)
+
+  const off = setIssueRail(on, false)
+  assert.equal(off.issueRail, false)
+  // The rail is a separate overview; switching it off must not drop the B pin.
+  assert.equal(off.issuePinned, 2)
 })
