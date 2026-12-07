@@ -18,6 +18,7 @@
 ## 流程
 
 - [仓库设置](process/repo-setup.md) — issue tracker、标签、领域文档
+- [v1 spec 与 tickets](process/spec-v1.md) — spec #1、11 张子 issue 与阻塞边
 
 ## 未决
 
