@@ -3,6 +3,7 @@
 一个 Orca 插件：把 GitHub issue 与 PR 之间的关系显式画出来，而不是平铺成互不相干的卡片。
 
 - 当前阶段：产品设计与 UI 原型
+- 项目 wiki（决定与调研索引）：[`docs/wiki/`](docs/wiki/index.md)
 - 调研笔记：[`docs/research/`](docs/research/)
 - 原型：[`prototype/`](prototype/)
 - 项目约定：[`AGENTS.md`](AGENTS.md)
