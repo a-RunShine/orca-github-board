@@ -1,13 +1,6 @@
 import '../protocol.ts'
-import type {
-  BoardError,
-  BoardModel,
-  BoardResult,
-  IssueNode,
-  IssueWorkState,
-  PrNode,
-  PrStatus
-} from '../worker/model.ts'
+import type { BoardError, BoardModel, BoardResult, IssueNode, IssueWorkState } from '../worker/model.ts'
+import { renderPrView } from './prs.ts'
 import { followTheme, installFrameStyles } from './styles.ts'
 
 export type BoardSurface = 'panel' | 'editor'
@@ -42,6 +35,7 @@ type Elements = {
   root: HTMLElement
   repo: HTMLElement
   demo: HTMLElement
+  showClosed: HTMLInputElement
   body: HTMLElement
 }
 
@@ -72,13 +66,19 @@ function buildShell(root: HTMLElement, surface: BoardSurface): Elements {
   demo.hidden = true
   const repo = el('span', 'ghb-repo', '读取中…')
   repo.title = '当前工作区仓库'
-  header.append(heading, demo, repo)
+
+  const toggleLabel = el('label', 'ghb-toggle')
+  const showClosed = el('input', 'ghb-toggle-input')
+  showClosed.type = 'checkbox'
+  toggleLabel.append(showClosed, el('span', '', '显示已关闭'))
+
+  header.append(heading, demo, repo, toggleLabel)
 
   const body = el('main', 'ghb-body')
   body.setAttribute('aria-live', 'polite')
 
   root.append(header, body)
-  return { root, repo, demo, body }
+  return { root, repo, demo, showClosed, body }
 }
 
 function showLoading(elements: Elements): void {
@@ -92,15 +92,7 @@ const ISSUE_STATE_LABELS: Record<IssueWorkState, string> = {
   closed: '已关闭'
 }
 
-const PR_STATUS_LABELS: Record<PrStatus, string> = {
-  draft: '草稿',
-  open: '开放',
-  review: '待评审',
-  merged: '已合并',
-  closed: '已关闭'
-}
-
-function showModel(elements: Elements, model: BoardModel): void {
+function showModel(elements: Elements, model: BoardModel, surface: BoardSurface): void {
   elements.repo.textContent = `${model.repo.owner}/${model.repo.name}`
   elements.repo.title = model.repo.url
   elements.demo.hidden = !model.demo
@@ -136,12 +128,8 @@ function showModel(elements: Elements, model: BoardModel): void {
     children.push(list)
   }
 
-  if (model.prs.length > 0) {
-    children.push(el('h2', 'ghb-section-title', `PR（${model.prs.length}）`))
-    const list = el('div', 'ghb-list')
-    for (const pr of model.prs) list.append(prRow(pr))
-    children.push(list)
-  }
+  children.push(el('h2', 'ghb-section-title', `PR（${model.prs.length}）`))
+  children.push(renderPrView(model, { surface }))
 
   elements.body.replaceChildren(...children)
 }
@@ -153,17 +141,6 @@ function issueRow(issue: IssueNode): HTMLElement {
     el('span', 'ghb-row-title', issue.title),
     el('span', 'ghb-row-state', ISSUE_STATE_LABELS[issue.workState] ?? issue.workState),
     el('span', 'ghb-row-people', peopleText(issue.assignees.map((person) => person.name ?? person.login)))
-  )
-  return row
-}
-
-function prRow(pr: PrNode): HTMLElement {
-  const row = rowButton(pr.url)
-  row.append(
-    el('span', 'ghb-row-number', `#${pr.number}`),
-    el('span', 'ghb-row-title', pr.title),
-    el('span', 'ghb-row-state', PR_STATUS_LABELS[pr.status] ?? pr.status),
-    el('span', 'ghb-row-people', peopleText(pr.author ? [pr.author.name ?? pr.author.login] : []))
   )
   return row
 }
@@ -209,21 +186,37 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
   installFrameStyles()
   followTheme()
   const elements = buildShell(root, options.surface)
+  let includeClosed = false
   showLoading(elements)
 
-  void load()
+  void start()
+
+  async function start(): Promise<void> {
+    try {
+      includeClosed = (await orca.settings.get('showClosed')) === true
+    } catch {
+      includeClosed = false
+    }
+    elements.showClosed.checked = includeClosed
+    await load()
+  }
+
+  elements.showClosed.addEventListener('change', () => {
+    includeClosed = elements.showClosed.checked
+    void load()
+  })
 
   async function load(): Promise<void> {
     let result: BoardResult
     try {
-      result = await orca.plugin.request('board.get', {})
+      result = await orca.plugin.request('board.get', { includeClosed })
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
       showError(elements, { code: 'unknown', message })
       return
     }
     if (result.ok) {
-      showModel(elements, result.model)
+      showModel(elements, result.model, options.surface)
     } else {
       showError(elements, result.error)
     }
