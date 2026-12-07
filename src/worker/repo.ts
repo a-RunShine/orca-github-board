@@ -1,0 +1,169 @@
+import type { OrcaWorkerApi } from 'orca/worker'
+import { execFile } from 'node:child_process'
+import type { BoardError, RepoRef } from './model.ts'
+
+export type WorkspaceInfo = {
+  id: string
+  path: string
+  displayName: string
+  branch: string
+}
+
+type WorkspaceContext = {
+  workspaceId?: string
+  branch: string
+  displayName: string
+  terminals: { id: string; title?: string }[]
+} | null
+
+type WorkspaceRow = {
+  id: string
+  kind: 'worktree' | 'folder'
+  name: string
+  path: string
+  branch: string | null
+  hostId: string | null
+}
+
+type WorkspaceResult =
+  | { ok: true; workspace: WorkspaceInfo }
+  | { ok: false; error: BoardError }
+
+type RepoResult = { ok: true; repo: RepoRef } | { ok: false; error: BoardError }
+
+function failure(code: BoardError['code'], message: string): { ok: false; error: BoardError } {
+  return { ok: false, error: { code, message } }
+}
+
+/** The focused workspace, with the on-disk path the pointer file and git remote live under. */
+export async function readWorkspace(orca: OrcaWorkerApi): Promise<WorkspaceResult> {
+  let context: WorkspaceContext
+  try {
+    context = await orca.host.call('workspace.readContext', {})
+  } catch {
+    return failure('no_workspace', '读不到当前工作区。')
+  }
+  if (!context?.workspaceId) {
+    return failure('no_workspace', '当前没有打开的工作区。')
+  }
+
+  let listed: { workspaces: WorkspaceRow[]; truncated: boolean }
+  try {
+    listed = await orca.host.call('workspace.list', {})
+  } catch {
+    return failure('no_workspace', '读不到工作区列表。')
+  }
+  const workspace = listed.workspaces.find((row) => row.id === context.workspaceId)
+  if (!workspace) {
+    return failure('no_workspace', '在 Orca 里找不到当前工作区。')
+  }
+
+  return {
+    ok: true,
+    workspace: {
+      id: workspace.id,
+      path: workspace.path,
+      displayName: workspace.name || context.displayName,
+      branch: workspace.branch ?? context.branch
+    }
+  }
+}
+
+/** Settings override first, then the workspace's own git remote. */
+export async function resolveRepo(orca: OrcaWorkerApi, workspacePath: string): Promise<RepoResult> {
+  const override = await readRepoOverride(orca)
+  if (override) {
+    const repo = parseGitHubRepoPath(override)
+    if (!repo) {
+      return failure('unknown', '仓库覆盖格式应为 owner/name。')
+    }
+    return { ok: true, repo }
+  }
+
+  const remote = await findRemoteUrl(workspacePath)
+  if (!remote) {
+    return failure('no_remote', '当前工作区没有配置 git remote。')
+  }
+  const repo = parseGitHubRemote(remote)
+  if (!repo) {
+    return failure('not_github_remote', '当前工作区的 remote 不是 GitHub 仓库。')
+  }
+  return { ok: true, repo }
+}
+
+async function readRepoOverride(orca: OrcaWorkerApi): Promise<string> {
+  try {
+    const value = await orca.settings.get('repoOverride')
+    return typeof value === 'string' ? value.trim() : ''
+  } catch {
+    return ''
+  }
+}
+
+async function findRemoteUrl(workspacePath: string): Promise<string | null> {
+  const origin = await runGit(['remote', 'get-url', 'origin'], workspacePath)
+  if (origin) {
+    return origin
+  }
+  const names = await runGit(['remote'], workspacePath)
+  if (!names) {
+    return null
+  }
+  for (const name of names.split('\n')) {
+    const trimmed = name.trim()
+    if (!trimmed) continue
+    const url = await runGit(['remote', 'get-url', trimmed], workspacePath)
+    if (url) return url
+  }
+  return null
+}
+
+function runGit(args: string[], cwd: string): Promise<string | null> {
+  return new Promise((resolve) => {
+    execFile('git', args, { cwd, windowsHide: true }, (error, stdout) => {
+      if (error) {
+        resolve(null)
+        return
+      }
+      const value = stdout.trim()
+      resolve(value ? value : null)
+    })
+  })
+}
+
+/** Parses the common GitHub remote forms; null for anything that is not github.com. */
+export function parseGitHubRemote(remote: string): RepoRef | null {
+  const value = remote.trim()
+  if (!value) return null
+
+  if (value.includes('://')) {
+    let url: URL
+    try {
+      url = new URL(value)
+    } catch {
+      return null
+    }
+    if (url.hostname !== 'github.com') return null
+    return repoFromPath(url.pathname)
+  }
+
+  const scp = /^(?:[^@\s/]+@)?([^:/\s]+):(.+)$/.exec(value)
+  if (!scp || scp[1] !== 'github.com') return null
+  return repoFromPath(scp[2])
+}
+
+function parseGitHubRepoPath(value: string): RepoRef | null {
+  return repoFromPath(value)
+}
+
+function repoFromPath(path: string): RepoRef | null {
+  const cleaned = path
+    .replace(/^\/+/, '')
+    .replace(/\/+$/, '')
+    .replace(/\.git$/i, '')
+  const parts = cleaned.split('/')
+  if (parts.length !== 2) return null
+  const [owner, name] = parts
+  if (!owner || !name) return null
+  return { owner, name, url: `https://github.com/${owner}/${name}` }
+}
