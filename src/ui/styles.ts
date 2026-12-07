@@ -627,14 +627,27 @@ export const STYLES = `
     flex: 1 1 100%;
   }
 
-  /* The sidebar is routinely 500-640px wide: labels, assignees and sub-issue
-     progress are the first things to go, so the title and the tail chips keep
-     their full text instead of being squeezed into ellipses. */
+  /* The sidebar is routinely 500-640px wide: assignees and sub-issue progress
+     give way, and labels move to their own line under the title so both the
+     title and the tail chips keep their full text. */
+  .ghb-issue-label-line {
+    display: none;
+  }
+
+  .ghb-issue-label-line .ghb-issue-labels {
+    max-width: 100%;
+    flex-wrap: wrap;
+  }
+
   @media (max-width: 640px) {
-    .ghb-root[data-surface="panel"] .ghb-issue-labels,
+    .ghb-root[data-surface="panel"] .ghb-issue-title-line .ghb-issue-labels,
     .ghb-root[data-surface="panel"] .ghb-issue-people,
     .ghb-root[data-surface="panel"] .ghb-issue-progress {
       display: none;
+    }
+
+    .ghb-root[data-surface="panel"] .ghb-issue-label-line {
+      display: block;
     }
   }
 
@@ -848,22 +861,34 @@ export const STYLES = `
   .ghb-issue-labels {
     flex: 0 1 auto;
     display: flex;
-    gap: 3px;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 3px 10px;
     overflow: hidden;
     max-width: 32%;
   }
 
+  /* Labels are read-only metadata: a dot and a name, not another bordered chip.
+     This keeps them distinct from the clickable relation chips next to them. */
   .ghb-label {
     display: inline-flex;
     align-items: center;
-    gap: 3px;
+    gap: 4px;
+    min-width: 0;
+    max-width: 120px;
     height: 16px;
-    padding: 0 5px;
-    border: 1px solid var(--ghb-line);
-    border-radius: 999px;
-    font-size: 9.5px;
+    padding: 0;
+    border: 0;
+    background: none;
+    font-size: 10px;
     font-weight: 400;
     color: var(--ghb-muted);
+  }
+
+  .ghb-label-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
     white-space: nowrap;
   }
 
@@ -1085,9 +1110,13 @@ export const STYLES = `
     color: var(--ghb-muted);
   }
 
-  .ghb-issue-view[data-narrow="true"] .ghb-issue-labels,
+  .ghb-issue-view[data-narrow="true"] .ghb-issue-title-line .ghb-issue-labels,
   .ghb-issue-view[data-narrow="true"] .ghb-issue-people {
     display: none;
+  }
+
+  .ghb-issue-view[data-narrow="true"] .ghb-issue-label-line {
+    display: block;
   }
 
   .ghb-issue-view[data-narrow="true"] .ghb-issue-row {
