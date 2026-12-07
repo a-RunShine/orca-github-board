@@ -357,16 +357,28 @@ function fillIssueRow(
   const titleLine = element('div', 'ghb-issue-title-line')
   titleLine.append(element('span', 'ghb-issue-title', issue.title))
 
-  const labels = element('span', 'ghb-issue-labels')
-  for (const label of issue.labels.slice(0, 3)) labels.append(labelChip(label.name, label.color))
-  if (issue.labels.length > 3) {
-    labels.append(element('span', 'ghb-label-more', `+${issue.labels.length - 3}`))
+  const buildLabels = (): HTMLElement | null => {
+    const labels = element('span', 'ghb-issue-labels')
+    for (const label of issue.labels.slice(0, 3)) labels.append(labelChip(label.name, label.color))
+    if (issue.labels.length > 3) {
+      labels.append(element('span', 'ghb-label-more', `+${issue.labels.length - 3}`))
+    }
+    return labels.childElementCount > 0 ? labels : null
   }
-  if (labels.childElementCount > 0) titleLine.append(labels)
+  const inlineLabels = buildLabels()
+  if (inlineLabels) titleLine.append(inlineLabels)
   main.append(titleLine)
 
   const relations = relationChips(issue, interactions)
   if (relations) main.append(relations)
+  // Narrow panels hide the labels beside the title; this copy gets its own
+  // line under the relation chips so a long cross-repo chip cannot squeeze it.
+  const secondaryLabels = buildLabels()
+  if (secondaryLabels) {
+    const labelLine = element('div', 'ghb-issue-label-line')
+    labelLine.append(secondaryLabels)
+    main.append(labelLine)
+  }
   row.append(main)
 
   const state = element(
@@ -519,9 +531,10 @@ function relationChips(
 
 function labelChip(name: string, color: string): HTMLElement {
   const chip = element('span', 'ghb-label')
+  chip.title = name
   const dot = element('i', 'ghb-label-dot')
   dot.style.background = /^[0-9a-f]{6}$/i.test(color) ? `#${color}` : 'currentColor'
-  chip.append(dot, document.createTextNode(name))
+  chip.append(dot, element('span', 'ghb-label-name', name))
   return chip
 }
 
