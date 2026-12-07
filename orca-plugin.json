@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "github-board",
   "name": "GitHub 关系看板",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "把 GitHub issue 与 PR 的显式关系画出来。",
   "engines": { "orca": ">=1.4.292" },
   "execution": "trusted-worker",

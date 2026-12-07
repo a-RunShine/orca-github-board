@@ -1,7 +1,7 @@
 import '../protocol.ts'
 import type { BoardError, BoardModel, BoardResult } from '../worker/model.ts'
 import { element as el } from './dom.ts'
-import { renderErrorState } from './errors.ts'
+import { messageOf, renderErrorState } from './errors.ts'
 import { formatWait } from './labels.ts'
 import {
   normalizeIssueFocus,
@@ -170,10 +170,6 @@ function formatTime(iso: string): string {
   )
 }
 
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
-}
-
 function errorSummary(error: BoardError): string {
   if (error.code === 'rate_limited' && error.retryAfterMs !== undefined) {
     return `${error.message}约 ${formatWait(error.retryAfterMs)}后重试。`
@@ -241,8 +237,11 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
   // Focus pinned by `board.setUiState` (screenshots) or the last session; applied once.
   let pinnedFocus: Record<BoardView, number | null> = { issue: null, pr: null }
   // Workspace following: the panel re-resolves its repo when the focused workspace changes.
+  const followsWorkspace = options.surface === 'panel'
   let overrideRepo = ''
   let currentWorkspaceId: string | null = null
+  // The editor keeps the workspace it opened in; only the panel moves with focus.
+  let boundWorkspaceId: string | null = null
   // The first `workspace.changed` payload is the current context, not a switch.
   let workspaceCalibrated = false
   let workspaceSeq = 0
@@ -276,14 +275,11 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
       void load({ refresh: true })
     })
   )
-  if (options.surface === 'panel') {
-    // The editor belongs to the file's workspace, so only the panel follows focus.
-    subscriptions.push(
-      orca.on('workspace.changed', (payload) => {
-        void onWorkspaceChanged(payload?.context ?? null)
-      })
-    )
-  }
+  subscriptions.push(
+    orca.on('workspace.changed', (payload) => {
+      void onWorkspaceChanged(payload?.context ?? null)
+    })
+  )
   subscriptions.push(
     orca.storage.onDidChange((change) => {
       // Demo mode can be flipped from elsewhere (the screenshot flow writes the same key).
@@ -361,9 +357,9 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
     }
   }
 
-  /** Shows the pin marker and its way back to following the workspace. */
+  /** Shows the pin marker and its way back to following the workspace (panel only). */
   function renderPinned(): void {
-    const pinned = overrideRepo !== ''
+    const pinned = followsWorkspace && overrideRepo !== ''
     elements.pinned.hidden = !pinned
     elements.follow.hidden = !pinned
   }
@@ -372,9 +368,8 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
     elements.follow.disabled = true
     try {
       await orca.settings.set('repoOverride', '')
-      overrideRepo = ''
-      renderPinned()
-      await load({ reset: true })
+      // The settings listener may also fire; `applyOverrideChange` ignores the duplicate.
+      await applyOverrideChange()
     } catch (error) {
       elements.follow.title = `无法清空仓库覆盖：${messageOf(error)}`
     } finally {
@@ -383,21 +378,35 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
   }
 
   async function applyOverrideChange(): Promise<void> {
-    // An override pins the repo; it must also take effect when it is cleared.
-    overrideRepo = await readOverrideSetting()
+    const next = await readOverrideSetting()
+    // The settings event can arrive after `unfixRepo` already applied the same value.
+    if (next === overrideRepo) return
+    overrideRepo = next
     renderPinned()
     await load({ reset: true })
   }
 
   /**
-   * Calibrates on the first event (the current context), then reloads only when the
-   * focused workspace actually changes and no override is pinning the repo.
+   * Calibrates on the first event (the current context). The panel then reloads when the
+   * focused workspace actually changes and no override is pinning the repo; the editor
+   * only tracks focus so its auto-refresh never repaints another workspace's repo.
    */
   async function onWorkspaceChanged(context: { workspaceId?: string } | null): Promise<void> {
     const nextId = context?.workspaceId ?? null
     if (!workspaceCalibrated) {
       workspaceCalibrated = true
       currentWorkspaceId = nextId
+      if (!followsWorkspace) boundWorkspaceId = nextId
+      return
+    }
+
+    if (!followsWorkspace) {
+      const previousId = currentWorkspaceId
+      currentWorkspaceId = nextId
+      // Refresh when the editor's own workspace regains focus.
+      if (nextId !== null && nextId === boundWorkspaceId && previousId !== nextId) {
+        void load({ refresh: true })
+      }
       return
     }
 
@@ -413,6 +422,13 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
     if (shouldFollowWorkspace(previousId, nextId, override)) {
       await load({ reset: true })
     }
+  }
+
+  /** The editor stays on the workspace it opened in, even when the board auto-refreshes. */
+  function focusMatchesBinding(): boolean {
+    if (followsWorkspace) return true
+    if (boundWorkspaceId === null || currentWorkspaceId === null) return true
+    return currentWorkspaceId === boundWorkspaceId
   }
 
   /** `refreshIntervalMinutes`, clamped to at least one minute; five when unreadable. */
@@ -645,6 +661,8 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
   }
 
   async function load(request: LoadRequest = {}): Promise<void> {
+    // The editor keeps its repo when another workspace is focused.
+    if (!focusMatchesBinding()) return
     if (busy) {
       // A workspace switch during an in-flight request must not be lost.
       pendingLoad = request

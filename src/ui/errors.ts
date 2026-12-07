@@ -300,7 +300,7 @@ function actionButton(label: string, onClick: () => void): HTMLButtonElement {
   return button
 }
 
-function messageOf(error: unknown): string {
+export function messageOf(error: unknown): string {
   if (error instanceof Error) return error.message
   return String(error)
 }
