@@ -1,6 +1,6 @@
-# v1 实现与验收
+# v0.1.0 实现与验收
 
-2026-12-07：v1 的 11 张 tickets（#2–#12）全部实现并合入 `integration/github-board-v1`。本文按 spec [#1](https://github.com/a-RunShine/orca-github-board/issues/1) 的用户故事分段记录验收结果，不逐条复制 82 条。
+2026-12-07：v0.1.0 的 11 张 tickets（#2–#12）全部实现并合入 `integration/github-board-v1`。本文按 spec [#1](https://github.com/a-RunShine/orca-github-board/issues/1) 的用户故事分段记录验收结果，不逐条复制 82 条。
 
 ## 提交范围与检查
 

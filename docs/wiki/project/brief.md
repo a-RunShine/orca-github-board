@@ -15,8 +15,8 @@
 
 2026-12-07：设计树已清空。UI 形态定在 `prototype/index.html` 的 B 和 C 两种布局，Issue / PR 分成两个视图，每个视图都能切两种布局；入口是编辑器标签页为主、右侧栏为辅。下一步是写 spec 和 tickets，实现仍未开始。
 
-2026-12-07：v1 spec 发布为 [issue #1](https://github.com/a-RunShine/orca-github-board/issues/1)，拆成 11 张子 issue（#2–#12），带原生阻塞边。实现仍未开始，frontier 是 #2。
+2026-12-07：v0.1.0 spec 发布为 [issue #1](https://github.com/a-RunShine/orca-github-board/issues/1)，拆成 11 张子 issue（#2–#12），带原生阻塞边。实现仍未开始，frontier 是 #2。
 
-2026-12-07：v1 实现完成并通过自用验收；两个入口、真实仓库和截图都跑通，记录见[实现与验收](../process/implementation.md)。
+2026-12-07：v0.1.0 实现完成并通过自用验收；两个入口、真实仓库和截图都跑通，记录见[实现与验收](../process/implementation.md)。
 
 相关：[关系范围](../decisions/relationship-scope.md)、[仓库绑定](../decisions/repo-binding.md)、[只读第一版](../decisions/read-only-v1.md)、[UI 形态](../decisions/ui-shape.md)。
