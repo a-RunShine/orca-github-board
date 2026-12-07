@@ -39,4 +39,14 @@
 - PR 聚焦视图第一次打开时聚焦哪个 PR。
 - 每个视图的默认布局（倾向 Issue = 依赖树，PR = 聚焦视图）。
 
+2026-12-07：入口的技术结论（SDK 复核）：
+
+- 命令（`commands` + `main`）可以在 worker 里用 `editor.open` 打开插件自己的 customEditor；需要 `workspace:write`。路径要在工作区内，`.orca/` 可以用（推断）。
+- 指针文件不需要用户手动建：命令第一次运行时自动写 `.orca/board.ghboard`，之后直接打开。把 `.orca/` 加进 `.gitignore` 就不会出现在 git status。
+- `newFiles`（标签栏「+」）不提示文件名，会在仓库根创建 `untitled.ghboard` / `untitled-2.ghboard`，2 次点击；不能指定隐藏路径。
+- 右侧栏面板没有程序化打开的方法；只能用户点面板图标，或 CLI `orca plugin open`。
+- 同一个 HTML entry 可以同时做 panel 和 customEditor。
+
+2026-12-07：据此的建议：两个入口都做——编辑器标签页为主（命令/快捷键，1 个动作，自动创建隐藏指针文件），右侧栏为辅（点图标，随时可见）。如果用户坚持「+」入口，可再加 `newFiles`，但会在仓库根留下 `untitled.ghboard`。用户尚未就此拍板。
+
 相关：[项目一句话](../project/brief.md)、[仓库绑定](../decisions/repo-binding.md)、[Orca 插件能力](../subsystems/orca-plugin-sdk.md)、[词汇表](../../../GLOSSARY.md)、[ADR-0001](../../adr/0001-split-issue-and-pr-views.md)。
