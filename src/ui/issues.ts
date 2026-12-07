@@ -75,28 +75,41 @@ export function renderIssueView(model: BoardModel, options: IssueViewOptions): H
     )
   )
 
-  const paint = (): void => paintEdges(layer, content, model)
-  if (typeof requestAnimationFrame === 'function') {
-    requestAnimationFrame(paint)
-  } else {
-    queueMicrotask(paint)
+  // Resize work runs in a frame, so a layout change it causes cannot feed back
+  // into the observer (the browser reports that as a ResizeObserver loop).
+  const deferred = (run: () => void): (() => void) => {
+    let scheduled = false
+    return () => {
+      if (scheduled) return
+      scheduled = true
+      const fire = (): void => {
+        scheduled = false
+        run()
+      }
+      if (typeof requestAnimationFrame === 'function') requestAnimationFrame(fire)
+      else queueMicrotask(fire)
+    }
   }
 
+  const paint = deferred(() => paintEdges(layer, content, model))
+  paint()
+
   if (typeof ResizeObserver === 'function') {
-    const observer = new ResizeObserver(() => paint())
+    const observer = new ResizeObserver(paint)
     observer.observe(content)
     options.signal?.addEventListener('abort', () => observer.disconnect())
   }
 
-  const narrow = (): void => {
-    view.dataset.narrow = view.clientWidth < NARROW_WIDTH ? 'true' : 'false'
-  }
+  const narrow = deferred(() => {
+    const value = view.clientWidth < NARROW_WIDTH ? 'true' : 'false'
+    if (view.dataset.narrow !== value) view.dataset.narrow = value
+  })
   if (typeof ResizeObserver === 'function') {
     const widthObserver = new ResizeObserver(narrow)
     widthObserver.observe(view)
     options.signal?.addEventListener('abort', () => widthObserver.disconnect())
   }
-  queueMicrotask(narrow)
+  narrow()
 
   return view
 }
@@ -200,6 +213,10 @@ function fillIssueRow(
   row.setAttribute('role', 'button')
   row.tabIndex = 0
   row.title = issue.url
+  row.setAttribute(
+    'aria-label',
+    `#${issue.number} ${issue.title}，${WORK_STATE_LABELS[issue.workState]}`
+  )
 
   const open = (): void => {
     void orca.shell?.openExternal(issue.url)

@@ -172,16 +172,30 @@ export function renderIssueFocus(
 
   paint()
 
+  // Resize callbacks are deferred to a frame so a layout change they cause cannot
+  // feed straight back into the observer (the browser reports that as a loop).
+  const applyNarrow = (): void => {
+    const value = root.clientWidth < NARROW_WIDTH ? 'true' : 'false'
+    if (root.dataset.narrow !== value) root.dataset.narrow = value
+  }
+  let narrowScheduled = false
+  const scheduleNarrow = (): void => {
+    if (narrowScheduled) return
+    narrowScheduled = true
+    const run = (): void => {
+      narrowScheduled = false
+      applyNarrow()
+    }
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(run)
+    else queueMicrotask(run)
+  }
+
   if (typeof ResizeObserver === 'function') {
-    const observer = new ResizeObserver(() => {
-      root.dataset.narrow = root.clientWidth < NARROW_WIDTH ? 'true' : 'false'
-    })
+    const observer = new ResizeObserver(scheduleNarrow)
     observer.observe(root)
     options.signal?.addEventListener('abort', () => observer.disconnect())
   }
-  queueMicrotask(() => {
-    root.dataset.narrow = root.clientWidth < NARROW_WIDTH ? 'true' : 'false'
-  })
+  queueMicrotask(applyNarrow)
 
   return root
 }
@@ -353,6 +367,10 @@ function issueCard(
   card.setAttribute('role', 'button')
   card.tabIndex = 0
   card.title = issue.url
+  card.setAttribute(
+    'aria-label',
+    `#${issue.number} ${issue.title}，${WORK_STATE_LABELS[issue.workState]}`
+  )
   card.style.boxShadow = `inset 2px 0 0 ${roleColor(roles)}`
 
   const open = (): void => {
@@ -407,6 +425,10 @@ function centerColumn(issue: IssueNode): HTMLElement {
   card.setAttribute('role', 'button')
   card.tabIndex = 0
   card.title = issue.url
+  card.setAttribute(
+    'aria-label',
+    `焦点 issue #${issue.number} ${issue.title}`
+  )
 
   const open = (): void => {
     void orca.shell?.openExternal(issue.url)
@@ -497,6 +519,10 @@ function prCard(pr: PrNode, onPrChip?: (number: number) => void): HTMLElement {
   card.setAttribute('role', 'button')
   card.tabIndex = 0
   card.title = onPrChip ? `跳到 PR 视图并聚焦 #${pr.number}` : pr.url
+  card.setAttribute(
+    'aria-label',
+    `PR #${pr.number} ${pr.title}，${PR_STATUS_LABELS[pr.status]}`
+  )
   card.style.boxShadow = `inset 2px 0 0 ${RELATION_COLORS.closes}`
 
   const open = (): void => {
@@ -571,6 +597,9 @@ function minimap(
     if (!point) continue
     const group = svgElement('g')
     group.setAttribute('class', `ghb-mm-node${issue.number === focusNumber ? ' focus' : ''}`)
+    group.setAttribute('role', 'button')
+    group.setAttribute('tabindex', '0')
+    group.setAttribute('aria-label', `把 #${issue.number} ${issue.title} 移到中间`)
     const title = svgElement('title')
     title.textContent = `#${issue.number} ${issue.title}`
     group.append(title)
@@ -596,7 +625,13 @@ function minimap(
     text.textContent = String(issue.number)
     group.append(text)
 
-    group.addEventListener('click', () => moveTo(issue.number))
+    const go = (): void => moveTo(issue.number)
+    group.addEventListener('click', go)
+    group.addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter' && event.key !== ' ') return
+      event.preventDefault()
+      go()
+    })
     svg.append(group)
   }
 

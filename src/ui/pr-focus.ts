@@ -282,6 +282,10 @@ function centerCard(node: PrNode): HTMLElement {
   card.setAttribute('role', 'button')
   card.tabIndex = 0
   card.title = `${node.url}（点击在 GitHub 打开）`
+  card.setAttribute(
+    'aria-label',
+    `焦点 PR #${node.number} ${node.title}，${STATUS_LABELS[node.status]}`
+  )
 
   const tag = element('div', 'ghb-focus-center-tag')
   tag.append(
@@ -437,6 +441,7 @@ function minimap(model: BoardModel, state: PrFocusState, repaint: () => void): H
     group.setAttribute('class', 'ghb-focus-mm-node')
     group.setAttribute('role', 'button')
     group.setAttribute('tabindex', '0')
+    group.setAttribute('aria-label', `把 PR #${node.number} ${node.title} 移到中间`)
     group.dataset.pr = String(node.number)
     if (node.number === state.focus) group.classList.add('ghb-focus-mm-node--here')
 
@@ -508,10 +513,23 @@ function formatDate(iso: string): string {
 function observeWidth(view: HTMLElement, signal?: AbortSignal): void {
   const apply = (): void => {
     if (view.clientWidth <= 0) return
-    view.dataset.narrow = view.clientWidth < NARROW_WIDTH ? 'true' : 'false'
+    const value = view.clientWidth < NARROW_WIDTH ? 'true' : 'false'
+    if (view.dataset.narrow !== value) view.dataset.narrow = value
+  }
+  // Deferred to a frame so the layout change does not loop back into the observer.
+  let scheduled = false
+  const schedule = (): void => {
+    if (scheduled) return
+    scheduled = true
+    const run = (): void => {
+      scheduled = false
+      apply()
+    }
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(run)
+    else queueMicrotask(run)
   }
   if (typeof ResizeObserver === 'function') {
-    const observer = new ResizeObserver(apply)
+    const observer = new ResizeObserver(schedule)
     observer.observe(view)
     signal?.addEventListener('abort', () => observer.disconnect())
   }

@@ -1,0 +1,47 @@
+# 界面截图
+
+这些图是用插件的**示例数据**模式拍的，数据全部是合成内容（仓库 `example-org/waypoint`），不是任何真实仓库的 issue 或 PR。界面右上角的「示例数据」徽章就是提示。
+
+宽图按 1200px 拍摄，窄图按 380px 拍摄。截图命令实际报告的宽度是面板内容区宽度（宽图 1191px），高度随面板。
+
+| 文件 | 视图 | 布局 | 宽度 | 状态 |
+| --- | --- | --- | --- | --- |
+| `issues-tree-wide.png` | Issue | 依赖树 | 1200 | 默认示例数据，宽页 |
+| `issues-tree-narrow.png` | Issue | 依赖树 | 380 | 默认示例数据，窄栏 |
+| `issues-focus-wide.png` | Issue | 聚焦 | 1200 | 焦点 #108「聚焦布局」 |
+| `issues-focus-narrow.png` | Issue | 聚焦 | 380 | 焦点 #108，单列 |
+| `pr-tree-wide.png` | PR | 依赖树 | 1200 | PR 栈 #201 → #203、同 issue 的 #204/#205、独立 PR #206 |
+| `pr-tree-narrow.png` | PR | 依赖树 | 380 | 同上，窄栏隐藏评审状态和负责人 |
+| `pr-focus-wide.png` | PR | 聚焦 | 1200 | 焦点 #202（栈中间的 PR） |
+| `pr-focus-narrow.png` | PR | 聚焦 | 380 | 焦点 #202，单列 |
+| `empty.png` | Issue | 依赖树 | 1200 | 示例数据的 `empty` 分支：仓库里没有 issue / PR |
+| `error.png` | Issue | 依赖树 | 1200 | 关掉示例数据、没有 token 时的错误状态（token 输入 + gh 同意 + 重试） |
+| `stale.png` | Issue | 依赖树 | 1200 | 示例数据的 `stale` 分支：保留上次数据并显示「已过期」 |
+
+空状态用中性虚线框，错误状态用红色左侧边框和红色背景，过期状态用琥珀色左侧边框的横幅，三种状态在视觉上是分开的。
+
+## 主题
+
+这组图都是当时 Orca 的**浅色**主题。拍窄栏时试过 `--theme dark`，但 Orca 窗口处于可见状态，`orca plugin shot` 返回 `themeApplied: false`（原因：窗口可见，不在前台重绘应用），所以没有生成深色截图。深色配色来自样式里的 `html.dark` 变量，没有伪造深色图；把 Orca 窗口隐藏或最小化后，用同样的命令加 `--theme dark` 可以补拍。
+
+## 复现方式
+
+先加载开发插件并批准，然后：
+
+```sh
+orca plugin dev request . board.setDemo --data '{"on":true}'
+orca plugin dev request . board.setUiState --data '{"view":"issue","issueLayout":"tree","focus":{"issue":108}}'
+orca plugin shot local.github-board --panel board --width 1200 --out docs/shots/issues-tree-wide.png
+```
+
+对应关系：
+
+- `issues-tree-*`：`view=issue`、`issueLayout=tree`。
+- `issues-focus-*`：`view=issue`、`issueLayout=focus`、`focus.issue=108`。
+- `pr-tree-*`：`view=pr`、`prLayout=tree`。
+- `pr-focus-*`：`view=pr`、`prLayout=focus`、`focus.pr=202`。
+- `empty.png`：`board.setDemo {"on":true,"variant":"empty"}`。
+- `stale.png`：`board.setDemo {"on":true,"variant":"stale"}`。
+- `error.png`：`board.setDemo {"on":false}`，再设一个仓库覆盖（`board.setRepoOverride`）但不提供 token。
+
+`board.setUiState` 写的就是界面平时记布局用的同一套 storage 键（`view.active`、`view.issueLayout`、`view.prLayout`、`view.focusIssue`、`view.focusPr`），没有另一套状态。

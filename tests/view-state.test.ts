@@ -8,6 +8,8 @@ import {
   jumpToIssue,
   jumpToPr,
   loadStoredLayouts,
+  loadStoredViewState,
+  saveActiveView,
   saveLayout,
   switchLayout,
   switchView,
@@ -101,7 +103,7 @@ function fakeStorage(initial: Record<string, unknown> = {}): LayoutStorage & {
     async get(key: string) {
       return data[key] ?? null
     },
-    async set(key: string, value: string) {
+    async set(key: string, value: string | number) {
       data[key] = value
       writes.push(key)
     }
@@ -282,4 +284,44 @@ test('saving a layout writes only that view’s storage key', async () => {
   assert.deepEqual(storage.writes, [VIEW_STORAGE_KEYS.pr])
   assert.equal(VIEW_STORAGE_KEYS.pr, 'view.prLayout')
   assert.equal(storage.data[VIEW_STORAGE_KEYS.pr], 'tree')
+})
+
+test('the stored view state restores the active view, layouts and pinned focus', async () => {
+  const storage = fakeStorage({
+    'view.active': 'pr',
+    'view.issueLayout': 'focus',
+    'view.prLayout': 'tree',
+    'view.focusIssue': 108,
+    'view.focusPr': 202
+  })
+
+  const stored = await loadStoredViewState(storage)
+
+  assert.equal(stored.view, 'pr')
+  assert.deepEqual(stored.layouts, { issue: 'focus', pr: 'tree' })
+  assert.deepEqual(stored.focus, { issue: 108, pr: 202 })
+})
+
+test('bad stored view state falls back instead of breaking the board', async () => {
+  const storage = fakeStorage({
+    'view.active': 'timeline',
+    'view.issueLayout': 'grid',
+    'view.focusIssue': 'not-a-number',
+    'view.focusPr': -3
+  })
+
+  const stored = await loadStoredViewState(storage)
+
+  assert.equal(stored.view, null)
+  assert.deepEqual(stored.layouts, {})
+  assert.deepEqual(stored.focus, { issue: null, pr: null })
+})
+
+test('saving the active view writes its own key', async () => {
+  const storage = fakeStorage()
+
+  await saveActiveView(storage, 'issue')
+
+  assert.deepEqual(storage.writes, ['view.active'])
+  assert.equal(storage.data['view.active'], 'issue')
 })
