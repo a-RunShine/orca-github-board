@@ -7,6 +7,7 @@ import {
   VIEW_FOCUS_KEYS,
   VIEW_ISSUE_LINES_KEY,
   VIEW_ISSUE_PINNED_KEY,
+  VIEW_ISSUE_RAIL_KEY,
   VIEW_LAYOUT_KEYS
 } from '../storage-keys.ts'
 import { resolveToken } from './auth.ts'
@@ -128,6 +129,9 @@ export default function activate(orca: OrcaWorkerApi): void {
     }
     if (typeof input?.issueLines === 'boolean') {
       await orca.storage.set(VIEW_ISSUE_LINES_KEY, input.issueLines)
+    }
+    if (typeof input?.issueRail === 'boolean') {
+      await orca.storage.set(VIEW_ISSUE_RAIL_KEY, input.issueRail)
     }
     if (input?.issuePinned === null) {
       await orca.storage.set(VIEW_ISSUE_PINNED_KEY, null)

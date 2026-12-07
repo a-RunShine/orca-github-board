@@ -75,6 +75,15 @@ export const STYLES = `
     --ghb-minimap-edge: #cbc8c0;
     --ghb-minimap-node: #a9a59b;
     --ghb-shadow: rgba(36, 58, 78, 0.08);
+    /* Branch-chain colours for the dependency rail; never used by row states. */
+    --ghb-chain-1: #3c6b93;
+    --ghb-chain-2: #8a5a12;
+    --ghb-chain-3: #3f7f5a;
+    --ghb-chain-4: #7a5fa8;
+    --ghb-chain-5: #b4573a;
+    --ghb-chain-6: #2f7f86;
+    --ghb-chain-7: #8a6a3c;
+    --ghb-chain-8: #5b6b8a;
 
     box-sizing: border-box;
     height: 100%;
@@ -146,6 +155,15 @@ export const STYLES = `
     --ghb-minimap-edge: #4b5057;
     --ghb-minimap-node: #8b9098;
     --ghb-shadow: rgba(0, 0, 0, 0.35);
+    /* Lighter chain colours so the rail stays legible on a dark surface. */
+    --ghb-chain-1: #8fb4d6;
+    --ghb-chain-2: #d9b45e;
+    --ghb-chain-3: #7ec699;
+    --ghb-chain-4: #b9a6e6;
+    --ghb-chain-5: #e08a70;
+    --ghb-chain-6: #7fc4c9;
+    --ghb-chain-7: #d0b06a;
+    --ghb-chain-8: #a8b6cf;
     background: var(--orca-background, #1e1f22);
   }
 
@@ -661,8 +679,9 @@ export const STYLES = `
     accent-color: var(--ghb-ok-strong);
   }
 
-  /* The toggle keeps inline-flex when shown; hidden must still win below 900px. */
-  .ghb-lines-toggle[hidden] {
+  /* The toggles keep inline-flex when shown; hidden must still win below 900px. */
+  .ghb-lines-toggle[hidden],
+  .ghb-rail-toggle[hidden] {
     display: none;
   }
 
@@ -1201,6 +1220,98 @@ export const STYLES = `
     outline: 1.5px solid var(--ghb-accent);
     outline-offset: -1.5px;
   }
+
+  /* --- Dependency rail (C): wide-page right-hand overview --- */
+
+  /* Reserve the rail's column so titles never run under it; narrow pages keep
+     their full width because both flags must be true. */
+  .ghb-issue-view[data-rail="true"][data-wide="true"] .ghb-tree-content {
+    padding-right: 160px;
+  }
+
+  .ghb-rail {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 3;
+    width: 150px;
+    border-left: 1px solid var(--ghb-line-soft);
+    background: linear-gradient(90deg, rgba(127, 127, 127, 0.035), rgba(127, 127, 127, 0) 26px);
+    pointer-events: none;
+  }
+
+  .ghb-rail[hidden] {
+    display: none;
+  }
+
+  /* Until the width check runs the wide flag is absent, so the rail stays hidden. */
+  .ghb-issue-view:not([data-wide="true"]) .ghb-rail {
+    display: none;
+  }
+
+  .ghb-rail-svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+  }
+
+  .ghb-rail-spine {
+    stroke: var(--ghb-line);
+    stroke-width: 1;
+    opacity: 0.55;
+  }
+
+  .ghb-rail-node {
+    fill: var(--ghb-surface);
+    stroke-width: 1.6;
+  }
+
+  .ghb-rail-node-plain {
+    stroke: var(--ghb-faint);
+    stroke-width: 1;
+  }
+
+  .ghb-rail-node.ghb-rail-hot {
+    stroke-width: 2.6;
+  }
+
+  .ghb-rail-label {
+    font: 8px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    text-anchor: end;
+    dominant-baseline: central;
+  }
+
+  .ghb-rail-edge {
+    fill: none;
+    stroke-width: 1.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    opacity: 0.9;
+  }
+
+  .ghb-rail-edge.ghb-rail-hot {
+    stroke-width: 2.6;
+    opacity: 1;
+  }
+
+  .ghb-rail-edge.ghb-rail-dim {
+    opacity: 0.15;
+  }
+
+  .ghb-rail-arrow {
+    stroke: none;
+  }
+
+  .ghb-rail-chain-1 { stroke: var(--ghb-chain-1); }
+  .ghb-rail-chain-2 { stroke: var(--ghb-chain-2); }
+  .ghb-rail-chain-3 { stroke: var(--ghb-chain-3); }
+  .ghb-rail-chain-4 { stroke: var(--ghb-chain-4); }
+  .ghb-rail-chain-5 { stroke: var(--ghb-chain-5); }
+  .ghb-rail-chain-6 { stroke: var(--ghb-chain-6); }
+  .ghb-rail-chain-7 { stroke: var(--ghb-chain-7); }
+  .ghb-rail-chain-8 { stroke: var(--ghb-chain-8); }
 
   /* --- Issue execution order (waves) --- */
   .ghb-wave-view {

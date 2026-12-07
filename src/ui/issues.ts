@@ -2,6 +2,17 @@ import type { BoardModel, IssueGroup, IssueNode } from '../worker/model.ts'
 import type { BoardSurface } from './board.ts'
 import { element, round, svgElement, svgPath } from './dom.ts'
 import { ISSUE_WORK_STATE_LABELS, issueEmptyText } from './labels.ts'
+import {
+  laneX,
+  orthoPath,
+  planRail,
+  RAIL_LABEL_X,
+  RAIL_NODE_X,
+  RAIL_START_X,
+  RAIL_WIDTH,
+  visibleBlocks,
+  type RailBlock
+} from './rail.ts'
 
 export type IssueViewOptions = {
   surface: BoardSurface
@@ -9,6 +20,8 @@ export type IssueViewOptions = {
   signal?: AbortSignal
   /** Wide Issue tree: draw only the active row's blocking edges (原型 B). */
   lines?: boolean
+  /** Wide Issue tree: draw every blocking edge in the right-hand rail (原型 C). */
+  rail?: boolean
   /** The row whose lines stay visible while scrolling, restored from storage. */
   pinned?: number | null
   /** Called by the row's 钉住 button; the board remembers the choice, without a repaint. */
@@ -90,6 +103,17 @@ export function renderIssueView(model: BoardModel, options: IssueViewOptions): H
   layer.setAttribute('class', 'ghb-tree-layer')
   layer.setAttribute('aria-hidden', 'true')
 
+  // The rail is a separate right-hand column, not part of any row. It only
+  // appears when the toggle is on, the page is wide, and there is at least one
+  // visible blocking edge; a rail with no edges would just reserve dead space.
+  const railBlocks = options.rail === true ? visibleBlocks(model.edges, byNumber.keys()) : []
+  const railOn = options.rail === true && railBlocks.length > 0
+  const rail = element('div', 'ghb-rail')
+  rail.hidden = !railOn
+  const railSvg = svgElement('svg', 'ghb-rail-svg')
+  railSvg.setAttribute('aria-hidden', 'true')
+  rail.append(railSvg)
+
   // `paint` is assigned once the layer and rows exist; the interactions only
   // schedule through this indirection, so they can be created first.
   let paint = (): void => {}
@@ -115,16 +139,20 @@ export function renderIssueView(model: BoardModel, options: IssueViewOptions): H
   }
 
   content.append(layer)
+  if (railOn) content.append(rail)
   tree.append(content)
   view.append(tree)
   view.dataset.lines = options.lines === true ? 'true' : 'false'
+  view.dataset.rail = railOn ? 'true' : 'false'
+  const legend =
+    options.lines === true
+      ? '红色线 = 谁阻塞它 · 蓝色线 = 它阻塞谁 · 每次只画悬停或钉住的那一行 · 钉住后滚动时线不消失'
+      : '红色 chip = 被 #x 阻塞 · 蓝色 chip = 阻塞 #x · 灰色 chip = 重复 / 相关 · 悬停或聚焦一行高亮相关行'
   view.append(
     element(
       'p',
       'ghb-issue-legend',
-      options.lines === true
-        ? '红色线 = 谁阻塞它 · 蓝色线 = 它阻塞谁 · 每次只画悬停或钉住的那一行 · 钉住后滚动时线不消失'
-        : '红色 chip = 被 #x 阻塞 · 蓝色 chip = 阻塞 #x · 灰色 chip = 重复 / 相关 · 悬停或聚焦一行高亮相关行'
+      railOn ? `${legend} · 右侧轨道 = 所有阻塞边，悬停一行高亮它的边` : legend
     )
   )
 
@@ -142,9 +170,10 @@ export function renderIssueView(model: BoardModel, options: IssueViewOptions): H
     }
   }
 
-  paint = deferred(() =>
+  paint = deferred(() => {
     paintActiveLines(layer, content, byNumber, interactions.active(), options.lines === true)
-  )
+    if (railOn) paintRail(railSvg, content, railBlocks, interactions.active())
+  })
 
   // Rows change height when the window reflows; repaint after layout, from a
   // frame, so the layer itself cannot feed back into the observation.
@@ -807,6 +836,114 @@ function paintActiveLines(
   }
 
   layer.replaceChildren(...pieces)
+}
+
+// --- dependency rail (原型 C, wide page only) ---
+
+/**
+ * Draws the right-hand rail: a node per visible row, every blocking edge as a
+ * lane-separated orthogonal line from blocker to blocked, `#N` start labels,
+ * chain colours, and arrowheads painted last so no line covers them. An active
+ * row keeps its incident edges hot and dims the rest, matching the row
+ * highlight the tree already applies on hover / focus.
+ */
+function paintRail(
+  svg: SVGSVGElement,
+  content: HTMLElement,
+  blocks: RailBlock[],
+  active: number | null
+): void {
+  svg.replaceChildren()
+  const origin = content.getBoundingClientRect()
+  const placements: { number: number; y: number }[] = []
+  content.querySelectorAll<HTMLElement>('[data-issue]').forEach((row) => {
+    const number = Number(row.dataset.issue)
+    if (!Number.isFinite(number)) return
+    const rect = row.getBoundingClientRect()
+    placements.push({ number, y: rect.top - origin.top + rect.height / 2 })
+  })
+  if (placements.length === 0) return
+
+  const height = Math.max(content.scrollHeight, content.clientHeight)
+  if (height <= 0) return
+  svg.setAttribute('viewBox', `0 0 ${RAIL_WIDTH} ${height}`)
+  svg.setAttribute('preserveAspectRatio', 'none')
+
+  const plan = planRail(placements, blocks)
+  if (plan.edges.length === 0) return
+
+  const hotEdge = (from: number, to: number): boolean =>
+    active !== null && (from === active || to === active)
+
+  // The related set keeps start labels readable while an unrelated row is dimmed.
+  const related = new Set<number>()
+  if (active === null) {
+    for (const placement of placements) related.add(placement.number)
+  } else {
+    related.add(active)
+    for (const edge of plan.edges) {
+      if (edge.from === active) related.add(edge.to)
+      if (edge.to === active) related.add(edge.from)
+    }
+  }
+
+  const centers = placements.map((placement) => placement.y).sort((a, b) => a - b)
+  const spine = svgElement('line', 'ghb-rail-spine')
+  spine.setAttribute('x1', String(RAIL_NODE_X))
+  spine.setAttribute('x2', String(RAIL_NODE_X))
+  spine.setAttribute('y1', String(round(centers[0] ?? 0)))
+  spine.setAttribute('y2', String(round(centers[centers.length - 1] ?? 0)))
+  svg.append(spine)
+
+  for (const edge of plan.edges) {
+    const x = laneX(edge.lane, plan.laneCount)
+    const d = orthoPath(RAIL_START_X, x, edge.fromY, edge.toY)
+    if (!d) continue
+    let className = `ghb-rail-edge ghb-rail-chain-${edge.chain}`
+    if (active !== null) className += hotEdge(edge.from, edge.to) ? ' ghb-rail-hot' : ' ghb-rail-dim'
+    svg.append(svgPath(d, className))
+  }
+
+  // Start labels sit left of the node in their chain colour.
+  const sources = [...new Set(plan.edges.map((edge) => edge.from))].sort((a, b) => a - b)
+  const yOf = new Map(placements.map((placement) => [placement.number, placement.y]))
+  for (const number of sources) {
+    const y = yOf.get(number)
+    if (y === undefined) continue
+    const chain = plan.chainOfNode.get(number) ?? 1
+    const label = svgElement('text', 'ghb-rail-label')
+    label.setAttribute('x', String(RAIL_LABEL_X))
+    label.setAttribute('y', String(round(y)))
+    label.textContent = `#${number}`
+    label.style.fill = `var(--ghb-chain-${chain})`
+    if (!related.has(number)) label.style.opacity = '0.2'
+    svg.append(label)
+  }
+
+  const outgoing = new Set(plan.edges.map((edge) => edge.from))
+  for (const placement of placements) {
+    const chain = plan.chainOfNode.get(placement.number)
+    let className = 'ghb-rail-node'
+    if (chain === undefined) className += ' ghb-rail-node-plain'
+    if (active === placement.number) className += ' ghb-rail-hot'
+    const node = svgElement('circle', className)
+    node.setAttribute('cx', String(RAIL_NODE_X))
+    node.setAttribute('cy', String(round(placement.y)))
+    node.setAttribute('r', outgoing.has(placement.number) ? '3.6' : '3')
+    if (chain !== undefined) node.style.stroke = `var(--ghb-chain-${chain})`
+    svg.append(node)
+  }
+
+  // Arrowheads last: a fan of edges from one node must not bury them.
+  for (const edge of plan.edges) {
+    const arrow = svgPath(
+      `M ${RAIL_START_X} ${round(edge.toY)} L ${RAIL_START_X + 5} ${round(edge.toY - 2.4)} L ${RAIL_START_X + 5} ${round(edge.toY + 2.4)} Z`,
+      'ghb-rail-arrow'
+    )
+    arrow.setAttribute('fill', `var(--ghb-chain-${edge.chain})`)
+    if (active !== null && !hotEdge(edge.from, edge.to)) arrow.style.opacity = '0.15'
+    svg.append(arrow)
+  }
 }
 
 function lineMarker(id: string, arrowClass: string): SVGMarkerElement {

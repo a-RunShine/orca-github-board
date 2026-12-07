@@ -24,9 +24,11 @@ import {
   saveActiveView,
   saveIssueLines,
   saveIssuePinned,
+  saveIssueRail,
   saveLayout,
   setIssueLines,
   setIssuePinned,
+  setIssueRail,
   switchLayout,
   switchView,
   type BoardLayout,
@@ -50,6 +52,8 @@ type Elements = {
   showClosed: HTMLInputElement
   issueLinesLabel: HTMLLabelElement
   issueLines: HTMLInputElement
+  issueRailLabel: HTMLLabelElement
+  issueRail: HTMLInputElement
   body: HTMLElement
   viewButtons: Record<BoardView, HTMLButtonElement>
   layoutButtons: Record<BoardLayout, HTMLButtonElement>
@@ -126,6 +130,14 @@ function buildShell(root: HTMLElement, surface: BoardSurface): Elements {
   linesLabel.title = '宽页依赖树：只画悬停或钉住那一行的入边和出边'
   linesLabel.hidden = true
 
+  const railLabel = el('label', 'ghb-toggle ghb-rail-toggle')
+  const issueRail = el('input', 'ghb-toggle-input')
+  issueRail.type = 'checkbox'
+  issueRail.setAttribute('aria-label', '依赖轨道')
+  railLabel.append(issueRail, el('span', '', '依赖轨道'))
+  railLabel.title = '宽页依赖树：右侧轨道同时画出所有阻塞边，悬停一行时高亮它的边'
+  railLabel.hidden = true
+
   const toggleLabel = el('label', 'ghb-toggle')
   const showClosed = el('input', 'ghb-toggle-input')
   showClosed.type = 'checkbox'
@@ -143,6 +155,7 @@ function buildShell(root: HTMLElement, surface: BoardSurface): Elements {
     pinned,
     follow,
     linesLabel,
+    railLabel,
     toggleLabel,
     refresh
   )
@@ -161,6 +174,8 @@ function buildShell(root: HTMLElement, surface: BoardSurface): Elements {
     showClosed,
     issueLinesLabel: linesLabel,
     issueLines,
+    issueRailLabel: railLabel,
+    issueRail,
     body,
     viewButtons: view.buttons,
     layoutButtons: layout.buttons
@@ -188,6 +203,9 @@ function renderControls(elements: Elements, state: BoardViewState, wide: boolean
   const offered = wide && state.view === 'issue' && state.layouts.issue === 'tree'
   elements.issueLinesLabel.hidden = !offered
   elements.issueLines.checked = state.issueLines
+  // The dependency rail is the second wide-only tree option; same visibility rule.
+  elements.issueRailLabel.hidden = !offered
+  elements.issueRail.checked = state.issueRail
 }
 
 function showLoading(elements: Elements): void {
@@ -313,6 +331,17 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
     }
     if (current) paintBody()
   })
+  elements.issueRail.addEventListener('change', () => {
+    const on = elements.issueRail.checked
+    const previous = state.issueRail
+    state = setIssueRail(state, on)
+    renderControls(elements, state, wide)
+    if (state.issueRail !== previous) {
+      // The rail only draws what the model already has; no new GitHub request.
+      void saveIssueRail(orca.storage, state.issueRail).catch(() => {})
+    }
+    if (current) paintBody()
+  })
   elements.layoutButtons.order.addEventListener('click', () => chooseLayout('order'))
   elements.follow.addEventListener('click', () => void unfixRepo())
 
@@ -401,6 +430,7 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
       const stored = await loadStoredViewState(orca.storage)
       state = emptyViewState(stored.layouts, {
         issueLines: stored.issueLines,
+        issueRail: stored.issueRail,
         issuePinned: stored.issuePinned
       })
       state = switchView(state, stored.view ?? chosenView)
@@ -733,6 +763,7 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
       showClosed,
       signal,
       lines: state.issueLines,
+      rail: state.issueRail,
       pinned: state.issuePinned,
       onPinChange: (number) => {
         // Pin changes repaint only the lines inside the view; keep the model and no request.
