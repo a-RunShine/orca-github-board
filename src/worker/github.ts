@@ -90,7 +90,7 @@ query BoardIssues($owner: String!, $name: String!, $states: [IssueState!], $curs
         state
         stateReason
         updatedAt
-        assignees(first: 10) { nodes { login name } }
+        assignees(first: 10) { nodes { login } }
         labels(first: 20) { nodes { name color } }
         parent { number repository { nameWithOwner } }
         subIssues(first: 50) { nodes { number repository { nameWithOwner } } }
@@ -116,7 +116,7 @@ const PULL_REQUEST_FIELDS = `
         isDraft
         reviewDecision
         updatedAt
-        author { login name }
+        author { login }
         baseRefName
         headRefName
         closingIssuesReferences(first: 10) {
