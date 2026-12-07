@@ -8,10 +8,13 @@
 
 2026-12-07（v0.2.0）补拍了依赖树 chip、关系线、依赖轨道和执行顺序。这组图是 Orca 当时的**深色**主题；`issues-tree-wide/narrow` 已换成深色新图，其余 v0.1.0 的图仍是浅色。深色是在窗口可见状态下按当前主题拍的（`themeApplied: false`），没有伪造；浅色主题的 v0.2.0 图需要把 Orca 窗口隐藏或最小化后用 `--theme light` 补拍。
 
+窄栏（<640px，右侧栏常见宽度）不再隐藏标签：标签放在标题和关系 chip 下面单独一行，用色点 + 文字，和可点的关系 chip 区分；宽页仍跟在标题右侧。代价是有标签的行会多一层，`issues-tree-panel-500.png` 是 500px 的基准图。
+
 | 文件 | 视图 | 布局 | 宽度 | 状态 |
 | --- | --- | --- | --- | --- |
 | `issues-tree-wide.png` | Issue | 依赖树 | 1200 | 默认示例数据，宽页；行内关系 chip，无全局连线 |
 | `issues-tree-narrow.png` | Issue | 依赖树 | 380 | 默认示例数据，窄栏；chip 换行、无横向溢出 |
+| `issues-tree-panel-500.png` | Issue | 依赖树 | 500 | 右侧栏常见宽度：标签在关系 chip 下一行，色点 + 文字，行高相应变高 |
 | `issues-focus-wide.png` | Issue | 聚焦 | 1200 | 焦点 #108「聚焦布局」 |
 | `issues-focus-narrow.png` | Issue | 聚焦 | 380 | 焦点 #108，单列 |
 | `issues-lines-wide.png` | Issue | 依赖树 | 1200 | 打开「显示关系线」，未悬停/钉住 |
@@ -52,6 +55,7 @@ orca plugin shot local.github-board --panel board --width 1200 --out docs/shots/
 对应关系：
 
 - `issues-tree-*`：`view=issue`、`issueLayout=tree`。
+- `issues-tree-panel-500.png`：同 `issues-tree-*`，宽度 500px，用来核对右侧栏的标签行。
 - `issues-order-*`：`view=issue`、`issueLayout=order`。宽图用编辑器：`orca plugin shot local.github-board --editor .orca/board.ghboard --width 1200 --height 1500`。
 - `issues-focus-*`：`view=issue`、`issueLayout=focus`、`focus.issue=108`。
 - `issues-lines-*`：`issueLayout=tree`、`issueLines=true`；钉住那张再加 `issuePinned=106`。

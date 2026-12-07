@@ -622,9 +622,10 @@ function roleColor(roles: string[]): string {
 
 function labelChip(name: string, color: string): HTMLElement {
   const chip = element('span', 'ghb-label')
+  chip.title = name
   const dot = element('i', 'ghb-label-dot')
   dot.style.background = /^[0-9a-f]{6}$/i.test(color) ? `#${color}` : 'currentColor'
-  chip.append(dot, document.createTextNode(name))
+  chip.append(dot, element('span', 'ghb-label-name', name))
   return chip
 }
 
