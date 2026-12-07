@@ -1,5 +1,6 @@
 import '../protocol.ts'
-import type { BoardError, BoardModel, BoardResult, IssueNode, IssueWorkState } from '../worker/model.ts'
+import type { BoardError, BoardModel, BoardResult } from '../worker/model.ts'
+import { renderIssueView } from './issues.ts'
 import { renderPrView } from './prs.ts'
 import { followTheme, installFrameStyles } from './styles.ts'
 
@@ -85,78 +86,36 @@ function showLoading(elements: Elements): void {
   elements.body.replaceChildren(el('p', 'ghb-status', '正在读取工作区…'))
 }
 
-const ISSUE_STATE_LABELS: Record<IssueWorkState, string> = {
-  todo: '待办',
-  in_progress: '进行中',
-  in_review: '待评审',
-  closed: '已关闭'
-}
-
-function showModel(elements: Elements, model: BoardModel, surface: BoardSurface): void {
+function showModel(
+  elements: Elements,
+  model: BoardModel,
+  surface: BoardSurface,
+  view: ViewState
+): void {
   elements.repo.textContent = `${model.repo.owner}/${model.repo.name}`
   elements.repo.title = model.repo.url
   elements.demo.hidden = !model.demo
-
-  if (model.issues.length === 0 && model.prs.length === 0) {
-    const box = el('div', 'ghb-placeholder')
-    box.append(
-      el('div', 'ghb-mark', '#'),
-      el('h2', 'ghb-empty-title', model.empty ? '还没有 open issue 或 PR' : '没有可显示的项'),
-      el(
-        'p',
-        'ghb-empty-text',
-        model.empty
-          ? '这个仓库目前没有打开的 issue 或 PR。'
-          : '打开「显示已关闭」后才能看到已关闭的项。'
-      )
-    )
-    elements.body.replaceChildren(box)
-    return
-  }
 
   const counts = el(
     'p',
     'ghb-counts',
     `开放 issue ${model.counts.openIssues} · 开放 PR ${model.counts.openPrs} · 刷新于 ${formatTime(model.fetchedAt)}`
   )
-  const children: HTMLElement[] = [counts]
 
-  if (model.issues.length > 0) {
-    children.push(el('h2', 'ghb-section-title', `Issue（${model.issues.length}）`))
-    const list = el('div', 'ghb-list')
-    for (const issue of model.issues) list.append(issueRow(issue))
-    children.push(list)
-  }
+  view.issueView?.abort()
+  view.issueView = new AbortController()
+  const issueView = renderIssueView(model, {
+    surface: elements.root.dataset.surface === 'panel' ? 'panel' : 'editor',
+    showClosed: view.showClosed,
+    signal: view.issueView.signal
+  })
+
+  const children: HTMLElement[] = [counts, issueView]
 
   children.push(el('h2', 'ghb-section-title', `PR（${model.prs.length}）`))
   children.push(renderPrView(model, { surface }))
 
   elements.body.replaceChildren(...children)
-}
-
-function issueRow(issue: IssueNode): HTMLElement {
-  const row = rowButton(issue.url)
-  row.append(
-    el('span', 'ghb-row-number', `#${issue.number}`),
-    el('span', 'ghb-row-title', issue.title),
-    el('span', 'ghb-row-state', ISSUE_STATE_LABELS[issue.workState] ?? issue.workState),
-    el('span', 'ghb-row-people', peopleText(issue.assignees.map((person) => person.name ?? person.login)))
-  )
-  return row
-}
-
-function rowButton(url: string): HTMLButtonElement {
-  const row = el('button', 'ghb-row')
-  row.type = 'button'
-  row.title = url
-  row.addEventListener('click', () => {
-    void orca.shell.openExternal(url)
-  })
-  return row
-}
-
-function peopleText(names: string[]): string {
-  return names.length > 0 ? names.join('、') : '未分配'
 }
 
 function formatTime(iso: string): string {
@@ -178,46 +137,56 @@ function showError(elements: Elements, error: BoardError): void {
   elements.body.replaceChildren(box)
 }
 
+type ViewState = {
+  showClosed: boolean
+  issueView: AbortController | null
+}
+
 /**
- * Mounts the one placeholder board both entries render. Real GitHub data replaces the
- * placeholder body later; the surface only changes spacing and which secondary text shows.
+ * Mounts the one board both entries render. The surface only changes spacing and
+ * which secondary text shows.
  */
 export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }): void {
   installFrameStyles()
   followTheme()
   const elements = buildShell(root, options.surface)
-  let includeClosed = false
   showLoading(elements)
+
+  const view: ViewState = { showClosed: false, issueView: null }
 
   void start()
 
-  async function start(): Promise<void> {
-    try {
-      includeClosed = (await orca.settings.get('showClosed')) === true
-    } catch {
-      includeClosed = false
-    }
-    elements.showClosed.checked = includeClosed
-    await load()
-  }
-
   elements.showClosed.addEventListener('change', () => {
-    includeClosed = elements.showClosed.checked
+    view.showClosed = elements.showClosed.checked
     void load()
   })
+
+  async function start(): Promise<void> {
+    try {
+      view.showClosed = (await orca.settings.get('showClosed')) === true
+    } catch {
+      view.showClosed = false
+    }
+    elements.showClosed.checked = view.showClosed
+    await load()
+  }
 
   async function load(): Promise<void> {
     let result: BoardResult
     try {
-      result = await orca.plugin.request('board.get', { includeClosed })
+      result = await orca.plugin.request('board.get', { includeClosed: view.showClosed })
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
+      view.issueView?.abort()
+      view.issueView = null
       showError(elements, { code: 'unknown', message })
       return
     }
     if (result.ok) {
-      showModel(elements, result.model, options.surface)
+      showModel(elements, result.model, options.surface, view)
     } else {
+      view.issueView?.abort()
+      view.issueView = null
       showError(elements, result.error)
     }
   }
