@@ -1,6 +1,7 @@
 import type { BoardModel, IssueNode, IssueWorkState, PrNode } from '../worker/model.ts'
 import type { BoardSurface } from './board.ts'
 import { element, round, svgElement } from './dom.ts'
+import { labelChip } from './issue-shared.ts'
 import { ISSUE_WORK_STATE_LABELS, PR_STATUS_LABELS } from './labels.ts'
 
 /**
@@ -618,15 +619,6 @@ function prStatusBadge(status: PrNode['status']): HTMLElement {
 function roleColor(roles: string[]): string {
   if (roles.some((role) => role.includes('阻塞'))) return RELATION_COLORS.blocks
   return RELATION_COLORS.parent
-}
-
-function labelChip(name: string, color: string): HTMLElement {
-  const chip = element('span', 'ghb-label')
-  chip.title = name
-  const dot = element('i', 'ghb-label-dot')
-  dot.style.background = /^[0-9a-f]{6}$/i.test(color) ? `#${color}` : 'currentColor'
-  chip.append(dot, element('span', 'ghb-label-name', name))
-  return chip
 }
 
 function peopleText(names: string[]): string {

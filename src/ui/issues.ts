@@ -5,6 +5,7 @@ import {
   addRelationChip,
   epicRoot,
   isWidePage,
+  labelChip,
   NARROW_WIDTH,
   openReference,
   peopleText,
@@ -527,15 +528,6 @@ function relationChips(
   }
 
   return line.childElementCount > 0 ? line : null
-}
-
-function labelChip(name: string, color: string): HTMLElement {
-  const chip = element('span', 'ghb-label')
-  chip.title = name
-  const dot = element('i', 'ghb-label-dot')
-  dot.style.background = /^[0-9a-f]{6}$/i.test(color) ? `#${color}` : 'currentColor'
-  chip.append(dot, element('span', 'ghb-label-name', name))
-  return chip
 }
 
 /** Counts only visible ancestors, so a hidden middle issue does not leave a gap. */

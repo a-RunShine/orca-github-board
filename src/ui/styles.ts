@@ -627,9 +627,9 @@ export const STYLES = `
     flex: 1 1 100%;
   }
 
-  /* The sidebar is routinely 500-640px wide: assignees and sub-issue progress
-     give way, and labels move to their own line under the title so both the
-     title and the tail chips keep their full text. */
+  /* Below the wide-page threshold labels move to their own line under the
+     title, so both the title and the tail chips keep their full text. The
+     qualifier is the frame width, so the panel and the editor flip together. */
   .ghb-issue-label-line {
     display: none;
   }
@@ -639,15 +639,20 @@ export const STYLES = `
     flex-wrap: wrap;
   }
 
-  @media (max-width: 640px) {
-    .ghb-root[data-surface="panel"] .ghb-issue-title-line .ghb-issue-labels,
-    .ghb-root[data-surface="panel"] .ghb-issue-people,
-    .ghb-root[data-surface="panel"] .ghb-issue-progress {
+  @media (max-width: 899px) {
+    .ghb-issue-title-line .ghb-issue-labels {
       display: none;
     }
 
-    .ghb-root[data-surface="panel"] .ghb-issue-label-line {
+    .ghb-issue-label-line {
       display: block;
+    }
+  }
+
+  @media (max-width: 640px) {
+    .ghb-root[data-surface="panel"] .ghb-issue-people,
+    .ghb-root[data-surface="panel"] .ghb-issue-progress {
+      display: none;
     }
   }
 
@@ -1110,13 +1115,8 @@ export const STYLES = `
     color: var(--ghb-muted);
   }
 
-  .ghb-issue-view[data-narrow="true"] .ghb-issue-title-line .ghb-issue-labels,
   .ghb-issue-view[data-narrow="true"] .ghb-issue-people {
     display: none;
-  }
-
-  .ghb-issue-view[data-narrow="true"] .ghb-issue-label-line {
-    display: block;
   }
 
   .ghb-issue-view[data-narrow="true"] .ghb-issue-row {

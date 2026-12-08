@@ -5,7 +5,7 @@ import { element } from './dom.ts'
 export const NARROW_WIDTH = 480
 
 /** The Issue tree's wide-page threshold; lines, the rail and the gutter are wide-only. */
-export const WIDE_WIDTH = 900
+const WIDE_WIDTH = 900
 
 /**
  * The one wide-page measurement: the board's toggles and the tree's gutter both
@@ -49,6 +49,19 @@ export function openReference(reference: string): void {
   const number = reference.slice(hash + 1)
   if (!/^\d+$/.test(number)) return
   void orca.shell?.openExternal(`https://github.com/${repo}/issues/${number}`)
+}
+
+/**
+ * One GitHub label: a colour dot plus its name. The name carries the full text
+ * as a tooltip and is ellipsised by `.ghb-label-name` when space runs out.
+ */
+export function labelChip(name: string, color: string): HTMLElement {
+  const chip = element('span', 'ghb-label')
+  chip.title = name
+  const dot = element('i', 'ghb-label-dot')
+  dot.style.background = /^[0-9a-f]{6}$/i.test(color) ? `#${color}` : 'currentColor'
+  chip.append(dot, element('span', 'ghb-label-name', name))
+  return chip
 }
 
 /** Assignee names for a row, or 未分配 when nobody is assigned. */
