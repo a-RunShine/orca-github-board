@@ -23,3 +23,10 @@ The five canonical triage labels keep their default names. See `docs/agents/tria
 ### Domain docs
 
 Single-context: `GLOSSARY.md` at the repo root and ADRs in `docs/adr/`. See `docs/agents/domain.md`.
+
+### Implementation and review
+
+- Turning a ticket's examples into fixtures: `docs/agents/implementation.md`.
+- Review checklist: `docs/agents/review.md`.
+- Version bump, screenshots, install: `docs/agents/release.md`.
+- Commit checks (one-time setup): `README.md` 的「开发与验证」.

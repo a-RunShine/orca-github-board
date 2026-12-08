@@ -71,4 +71,21 @@ orca plugin check .      # 加载每个入口并静态检查
 orca plugin dev reload . # 改代码后重载
 ```
 
+提交前自动跑上面三条检查（一次配置）：
+
+```sh
+git config core.hooksPath .githooks
+```
+
+钩子在 `.githooks/pre-commit`；确实无关的失败可以用 `git commit --no-verify` 跳过。
+
+重拍截图：
+
+```sh
+scripts/shots.sh          # 全部
+scripts/shots.sh rail     # 只拍名字含 rail 的图
+```
+
+截图流程和已知坑见 [`docs/shots/README.md`](docs/shots/README.md)。
+
 更多设计背景在 [`docs/wiki/`](docs/wiki/index.md)，调研在 [`docs/research/`](docs/research/)，原型在 [`prototype/`](prototype/)。
