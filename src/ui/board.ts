@@ -12,6 +12,7 @@ import { renderIssueView } from './issues.ts'
 import { renderPrView, type PrViewState } from './prs.ts'
 import { renderWaveView } from './waves.ts'
 import { followTheme, installFrameStyles } from './styles.ts'
+import { BOARD_TITLE } from './title.ts'
 import { shouldFollowWorkspace } from './workspace-follow.ts'
 import {
   currentLayout,
@@ -94,7 +95,7 @@ function buildShell(root: HTMLElement, surface: BoardSurface): Elements {
   const header = el('header', 'ghb-header')
   const heading = el('div', 'ghb-heading')
   heading.append(
-    el('h1', 'ghb-title', 'I wanna see the issues!'),
+    el('h1', 'ghb-title', BOARD_TITLE),
     el('p', 'ghb-subtitle', 'issue 与 PR 的显式关系')
   )
 

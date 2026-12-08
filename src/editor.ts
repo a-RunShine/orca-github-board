@@ -1,7 +1,8 @@
 import { mountBoard } from './ui/board.ts'
+import { BOARD_TITLE } from './ui/title.ts'
 
 async function start(): Promise<void> {
-  document.title = 'I wanna see the issues!'
+  document.title = BOARD_TITLE
   // One handshake so Orca registers this tab; the pointer file's content is ignored and never written.
   try {
     await orca.document?.get()

@@ -21,7 +21,7 @@
 
 - `prototype/index.html`
 - `prototype/README.md`
-- `prototype/shots/`（如果环境里有可用的浏览器）
+- `prototype/shots/`（如果环境里有可用的浏览器；v0.2.5 起移出主分支，需要时见 git 历史）
 
 ## 规则
 

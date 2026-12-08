@@ -103,12 +103,7 @@ shot_board() {
   "$ORCA" plugin dev reload "$ROOT" >/dev/null 2>&1 || true
   # The reload restarts the worker; start it with a direct request so the
   # reloaded page's own board.get does not wait on a cold process.
-  tries=0
-  until "$ORCA" plugin dev request "$ROOT" board.get --data '{}' >/dev/null 2>&1; do
-    tries=$((tries + 1))
-    if [ "$tries" -ge 5 ]; then break; fi
-    sleep 1
-  done
+  request board.get '{}' || true
   if [ "$OPENED" -eq 0 ]; then
     "$ORCA" plugin open "$KEY" --editor .orca/board.ghboard >/dev/null 2>&1 || true
     OPENED=1
@@ -167,7 +162,7 @@ if match issues-order-cycle.webp && python3 -c 'import PIL' >/dev/null 2>&1; the
   WEBP_QUALITY=$WEBP_QUALITY python3 - <<'PY'
 import os
 from PIL import Image
-quality = int(os.environ.get('WEBP_QUALITY', '82'))
+quality = int(os.environ['WEBP_QUALITY'])
 im = Image.open('docs/shots/issues-order-wide.webp')
 im.crop((0, 900, im.width, 1430)).save('docs/shots/issues-order-cycle.webp', quality=quality, method=6)
 print('shot issues-order-cycle.webp')

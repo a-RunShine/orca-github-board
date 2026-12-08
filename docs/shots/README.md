@@ -59,6 +59,8 @@ orca plugin shot "$(jq -r '.publisher + "." + .id' orca-plugin.json)" \
 cwebp -q 82 -metadata none /tmp/shot.png -o docs/shots/issues-tree-wide.webp
 ```
 
+脚本不生成 `error.webp`：它要关掉示例数据并把仓库覆盖设成一个不存在的仓库，按下面「对应关系」里的说明单独拍。
+
 **改完界面状态要让页面重挂**：`board.setUiState` 只写 storage，已经打开的页面不会重新读取 `view.*`。脚本的做法是先写 state，再 `touch` 源文件并 `dev reload`，让编辑器页重挂后读到新状态；手动拍时也要按这个顺序。连续重挂会让 Orca 对同一插件的页面请求限流（`too many panel requests`），脚本因此统一用编辑器页，并在每次拍摄前把 worker 预热。
 
 对应关系：

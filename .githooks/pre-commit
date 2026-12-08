@@ -25,7 +25,12 @@ if git ls-files 'prototype/shots/*' | grep -q .; then
   exit 1
 fi
 if [ -n "$(git ls-files)" ]; then
-  bytes=$(git ls-files -z | xargs -0 stat -f%z | awk '{s+=$1} END {print s+0}')
+  if stat -f%z /dev/null >/dev/null 2>&1; then
+    stat_fmt='-f%z'
+  else
+    stat_fmt='-c%s'
+  fi
+  bytes=$(git ls-files -z | xargs -0 stat "$stat_fmt" | awk '{s+=$1} END {print s+0}')
   if [ "$bytes" -gt 2097152 ]; then
     echo "pre-commit: tracked tree is $((bytes / 1024)) KB; the budget is 2048 KB." >&2
     exit 1
