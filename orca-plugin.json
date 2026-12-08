@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "github-board",
   "name": "GitHub 关系看板",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "publisher": "a-runshine",
   "license": "MIT",
   "description": "把 GitHub issue 与 PR 的显式关系画出来。",
