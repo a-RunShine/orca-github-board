@@ -4,6 +4,7 @@ import { element } from './dom.ts'
 import {
   addRelationChip,
   epicRoot,
+  labelChip,
   NARROW_WIDTH,
   openReference,
   peopleText,
@@ -167,8 +168,16 @@ function renderWaveRow(
   titleLine.append(element('span', 'ghb-issue-title', issue.title))
   main.append(titleLine)
 
+  // Second line: what blocks it from outside, then the labels that classify it.
+  const meta = element('div', 'ghb-wave-meta')
   const relations = externalChips(issue)
-  if (relations) main.append(relations)
+  if (relations) meta.append(relations)
+  if (issue.labels.length > 0) {
+    const labels = element('span', 'ghb-issue-labels')
+    for (const label of issue.labels) labels.append(labelChip(label.name, label.color))
+    meta.append(labels)
+  }
+  if (meta.childElementCount > 0) main.append(meta)
   row.append(main)
 
   // 待办 is the default; only a state that carries information earns a pill.

@@ -22,7 +22,7 @@
 | `issues-rail-wide.png` | Issue | 依赖树 | 1200 | 打开「依赖轨道」，所有阻塞边分道显示，箭头指向被阻塞行 |
 | `issues-rail-active-wide.png` | Issue | 依赖树 | 1200 | 轨道 + 关系线同时打开，钉住 #106；轨道上 #106 的边高亮，其余淡出 |
 | `issues-rail-narrow.png` | Issue | 依赖树 | 380 | `issueRail=true` 但窄栏不显示轨道和开关，无横向溢出 |
-| `issues-order-wide.png` | Issue | 执行顺序 | 1200×1500 | 每个 epic 一个区块；波次编号落在时间轴的圆点上，横线从圆点向右淡出；含跨 epic 和外部阻塞 |
+| `issues-order-wide.png` | Issue | 执行顺序 | 1200×1500 | 每个 epic 一个区块；波次编号落在时间轴的圆点上，横线从圆点向右淡出；每行标题下是标签（和外部阻塞 chip）；含跨 epic 和外部阻塞 |
 | `issues-order-narrow.png` | Issue | 执行顺序 | 380 | 同上，编号栏和行内容一起压缩 |
 | `issues-order-cycle.png` | Issue | 执行顺序 | 1200 | 从 `issues-order-wide.png` 裁出的「未归入 epic」区块：阻塞环提示和同波项 |
 | `pr-tree-wide.png` | PR | 依赖树 | 1200 | PR 栈 #201 → #203、同 issue 的 #204/#205、独立 PR #206 |

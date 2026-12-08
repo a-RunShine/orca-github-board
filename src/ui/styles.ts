@@ -1507,6 +1507,21 @@ export const STYLES = `
     min-width: 0;
   }
 
+  /* Labels and the external-block chip share one line under the title; labels
+     wrap instead of truncating, because a hidden label reads as "no label". */
+  .ghb-wave-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 3px 10px;
+    min-width: 0;
+  }
+
+  .ghb-wave-meta .ghb-issue-labels {
+    max-width: 100%;
+    overflow: visible;
+  }
+
   .ghb-wave-row .ghb-issue-number {
     min-width: 34px;
   }
