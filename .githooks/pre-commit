@@ -1,0 +1,34 @@
+#!/bin/sh
+# Run the plugin's own checks before every commit, so a broken UI file or
+# manifest never reaches a worker branch or main. One-time setup per clone:
+#   git config core.hooksPath .githooks
+# Bypass a single commit with `git commit --no-verify` only when you know the
+# check failure is unrelated to what you are committing.
+set -e
+
+# Git exports its own repository location to hooks. The tests create temporary
+# git repositories, so clear those variables or their `git remote add` lands on
+# this checkout instead of the fixture.
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY \
+  GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_PREFIX GIT_QUARANTINE_PATH GIT_COMMON_DIR
+
+ORCA=${ORCA_CLI_COMMAND:-orca}
+if ! command -v "$ORCA" >/dev/null 2>&1; then
+  echo "pre-commit: orca CLI not found. Set ORCA_CLI_COMMAND or install Orca." >&2
+  exit 1
+fi
+
+log=$(mktemp)
+trap 'rm -f "$log"' EXIT
+
+run() {
+  if ! "$@" >>"$log" 2>&1; then
+    echo "pre-commit: $* failed" >&2
+    tail -40 "$log" >&2
+    exit 1
+  fi
+}
+
+run "$ORCA" plugin test .
+run "$ORCA" plugin validate .
+run "$ORCA" plugin check .
