@@ -61,7 +61,16 @@ cwebp -q 82 -metadata none /tmp/shot.png -o docs/shots/issues-tree-wide.webp
 
 脚本不生成 `error.webp`：它要关掉示例数据并把仓库覆盖设成一个不存在的仓库，按下面「对应关系」里的说明单独拍。
 
-**改完界面状态要让页面重挂**：`board.setUiState` 只写 storage，已经打开的页面不会重新读取 `view.*`。脚本的做法是先写 state，再 `touch` 源文件并 `dev reload`，让编辑器页重挂后读到新状态；手动拍时也要按这个顺序。连续重挂会让 Orca 对同一插件的页面请求限流（`too many panel requests`），脚本因此统一用编辑器页，并在每次拍摄前把 worker 预热。
+**改完界面状态要让页面重挂**：`board.setUiState` 只写 storage，已经打开的页面不会重新读取 `view.*`。脚本的做法是先写 state，再 `touch` 源文件并 `dev reload`，让编辑器页重挂后读到新状态；手动拍时也要按这个顺序。
+
+## 宿主行为与故障排查
+
+- **状态只读一次**：界面状态在页面挂载时读入，之后改 storage 不会生效。必须重挂页面，见上一段。
+- **面板页会积累**：连续卸载/加载开发插件时，面板页不会释放，宿主的请求配额会被用光，表现为插件自己的「读取仓库失败（too many panel requests）」错误卡。恢复方法：`orca plugin system off && orca plugin system on`。脚本因此统一用编辑器页拍摄。
+- **面板不能指定高度**：`--panel` 不接受 `--height`；要把执行顺序这种长页面一屏拍完，只能用 `--editor`。
+- **编辑器页不等数据**：`--editor` 只等文档握手和首帧，不等 `board.get`。先 `orca plugin dev request . board.get --data '{}'` 预热 worker，再等几秒拍摄；否则会拍到「正在读取工作区…」。
+- **主题**：`--theme light|dark` 只在 Orca 窗口隐藏或最小化时生效，JSON 里的 `themeApplied` / `themeReason` 会说明实际用了哪个主题。
+- **判断拍坏了**：错误卡固定出现在正文左上（约 30%–69% 宽、14%–27% 高的一片粉色）；空白加载页的正文区几乎没有深色像素。脚本的 `shot_settled` 就是按这两条重试的。
 
 对应关系：
 

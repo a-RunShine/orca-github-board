@@ -23,3 +23,15 @@
 ## 验证
 
 `orca plugin list` 显示的版本应与 spec 一致；打开看板确认能取到当前仓库的数据。
+
+## 目录上架状态
+
+社区目录由 `stablyai/orca-community-plugins` 生成，索引依据是 GitHub topic `orca-plugin` 加 `vX.Y.Z` tag。只改 main 不会触发重查，必须发新 tag。
+
+查状态：`https://raw.githubusercontent.com/stablyai/orca-community-plugins/main/status.json`，按 `a-runshine/orca-github-board` 找：
+
+- `state: listed`：已上架。
+- `state: rejected`，且 `reasons[].category` 是 `under-review`：等人工复核，不是违规拒绝；`detail` 写明卡在哪（例如 `name, size`）。按 detail 改完发新 tag，索引器会自动重查。
+- 其它 `rejected`：按 `reasons` 修，再发新 tag。
+
+目录的体积检查看 tagged 树的总大小。本地 pre-commit 和 `.github/workflows/package-budget.yml` 守着 2 MB 预算与「`docs/shots` 不出 PNG」。

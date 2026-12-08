@@ -1,0 +1,37 @@
+name: Package budget
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  budget:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Keep the tagged tree small and WebP-only
+        run: |
+          set -eu
+          fail=0
+
+          pngs=$(git ls-files 'docs/shots/*.png')
+          if [ -n "$pngs" ]; then
+            echo "docs/shots must ship WebP, not PNG:"
+            echo "$pngs"
+            fail=1
+          fi
+
+          protos=$(git ls-files 'prototype/shots/*')
+          if [ -n "$protos" ]; then
+            echo "prototype/shots must stay out of the released tree."
+            fail=1
+          fi
+
+          bytes=$(git ls-files -z | xargs -0 stat -c%s | awk '{s+=$1} END {print s+0}')
+          echo "tracked tree: $((bytes / 1024)) KB"
+          if [ "$bytes" -gt 2097152 ]; then
+            echo "over the 2048 KB budget; the plugin directory checks the tagged tree."
+            fail=1
+          fi
+
+          exit "$fail"
