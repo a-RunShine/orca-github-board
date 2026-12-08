@@ -1,0 +1,371 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>执行顺序（波次）· 变体原型</title>
+<!--
+  一次性原型，不是产品实现。
+  问题：执行顺序视图怎么摆才不死板？以及哪些次要标签可以删掉、交给排版去解释。
+  四个变体：?variant=A|B|C|D。A 是当前实现，留作对照。
+  数据全部是合成的示例数据，不来自任何真实仓库。
+-->
+<style>
+:root{
+  --ink:#1f2328;
+  --muted:#6b7280;
+  --faint:#9b978e;
+  --line:#e3e6ea;
+  --line-soft:#eff1f3;
+  --accent:#3c6b93;
+  --danger:#b4573a;
+  --ok:#1a7f37;
+  --surface:#fff;
+  --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{
+  background:var(--surface);
+  color:var(--ink);
+  font:13px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+  -webkit-font-smoothing:antialiased;
+}
+.page{max-width:940px;margin:0 auto;padding:18px 20px 96px}
+.head-note{margin:0 0 16px;color:var(--faint);font-size:11px}
+.head-note b{color:var(--muted);font-weight:600}
+
+/* ---------- A · 现状（对照） ---------- */
+.a-group{border:1px solid var(--line);border-radius:8px;margin-bottom:14px}
+.a-head{display:flex;align-items:center;gap:7px;padding:8px 12px;background:rgba(127,127,127,.06);border-bottom:1px solid var(--line)}
+.a-marker{font-family:var(--mono);font-size:10.5px;color:var(--muted)}
+.a-title{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;font-weight:600}
+.a-count{font-size:10px;color:var(--muted)}
+.a-wave{padding:7px 10px 9px;border-bottom:1px solid var(--line)}
+.a-wave:last-child{border-bottom:0}
+.a-wave-head{padding:1px 2px 6px;font-size:11px;font-weight:600;color:var(--accent)}
+.a-rows{display:flex;flex-direction:column;gap:4px}
+.a-row{display:flex;align-items:center;gap:7px;min-width:0;padding:5px 8px;border:1px solid var(--line);border-radius:6px}
+.a-n{font-family:var(--mono);font-size:11px;color:var(--muted);min-width:36px}
+.a-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+.a-t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.a-rel{display:flex;flex-wrap:wrap;gap:3px}
+.a-chip{font-size:10px;padding:0 5px;border:1px solid var(--danger);border-radius:4px;color:var(--danger);background:rgba(180,87,58,.08)}
+.a-state{font-size:10px;padding:0 6px;border:1px solid var(--line);border-radius:10px;color:var(--muted)}
+.a-state.s-doing{color:var(--accent);border-color:rgba(60,107,147,.45);background:rgba(60,107,147,.08)}
+.a-toolbar{margin:0 0 10px;font-size:11px;color:var(--muted)}
+.a-legend{margin:14px 0 0;font-size:10.5px;color:var(--faint)}
+
+/* ---------- 共用 ---------- */
+.g-head{display:flex;align-items:baseline;gap:8px;min-width:0}
+.g-num{font-family:var(--mono);font-size:11px;color:var(--faint)}
+.g-title{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;font-weight:600}
+.g-sum{font-family:var(--mono);font-size:10.5px;color:var(--faint)}
+.row{display:flex;gap:9px;min-width:0;cursor:pointer;border-radius:6px}
+.row:hover{background:#f6f8fa}
+.row .n{font-family:var(--mono);font-size:11px;color:var(--faint);min-width:34px;flex:none}
+.row .t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row .ext{flex:none;font-size:10px;color:var(--danger);border:1px solid rgba(180,87,58,.4);border-radius:4px;padding:0 5px;background:rgba(180,87,58,.07)}
+.row .s{flex:none;font-size:10px;color:var(--accent);border:1px solid rgba(60,107,147,.4);border-radius:10px;padding:0 6px;background:rgba(60,107,147,.07)}
+
+/* ---------- B · 时间轴 ---------- */
+.b-group{margin:0 0 24px}
+.b-head{padding:0 0 8px;border-bottom:1px solid var(--line);margin-bottom:14px}
+.b-waves{position:relative;padding-left:34px}
+.b-waves::before{content:"";position:absolute;left:9px;top:6px;bottom:6px;width:1px;background:#d5dbe2}
+.b-wave{position:relative;padding-bottom:16px}
+.b-wave:last-child{padding-bottom:0}
+.b-num{
+  position:absolute;left:-34px;top:1px;width:18px;height:18px;border-radius:50%;
+  border:1px solid #ccd4dd;background:var(--surface);color:var(--accent);
+  font-family:var(--mono);font-size:9.5px;font-weight:600;line-height:16px;text-align:center;
+}
+.b-wave .row{align-items:baseline;padding:5px 8px;margin:0 -8px}
+.b-wave .row + .row{margin-top:2px}
+
+/* 波次之间的分隔线，三种力度；线落在两波之间的空白里，不贴住下一行 */
+.b-waves[data-sep="fade"] .b-wave + .b-wave::before,
+.b-waves[data-sep="line"] .b-wave + .b-wave::before,
+.b-waves[data-sep="tick"] .b-wave + .b-wave::before{
+  content:"";position:absolute;left:-25px;right:0;top:-9px;height:1px;pointer-events:none;
+}
+/* 圆点当作分隔线的起点：线从编号圆圈的右侧长出去，整波共享一条规则线 */
+.b-group[data-sep="rule"] .b-head{border-bottom:0;padding-bottom:10px;margin-bottom:0}
+.b-group[data-sep="rule"] .b-wave{padding:16px 0 6px}
+.b-group[data-sep="rule"] .b-wave::before{
+  content:"";position:absolute;left:-16px;right:0;top:7px;height:1px;pointer-events:none;
+  background:linear-gradient(90deg,#d7dee6 0%,#e8ecf0 58%,rgba(232,236,240,0) 100%);
+}
+.b-group[data-sep="rule"] .b-num{top:0}
+.b-group[data-sep="rule"] .b-waves::before{top:9px}
+.b-waves[data-sep="fade"] .b-wave + .b-wave::before{
+  background:linear-gradient(90deg,#d7dee6 0%,#e8ecf0 58%,rgba(232,236,240,0) 100%);
+}
+.b-waves[data-sep="line"] .b-wave + .b-wave::before{background:#e7ebef}
+.b-waves[data-sep="tick"] .b-wave + .b-wave::before{
+  right:auto;width:26px;background:#cfd7df;
+}
+
+/* ---------- C · 横向泳道 ---------- */
+.c-group{margin:0 0 26px}
+.c-head{padding:0 0 8px;margin-bottom:0}
+.c-flow{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);border-top:1px solid var(--line);margin-top:2px}
+.c-col{position:relative;min-width:0;max-width:320px;padding:11px 12px 4px 0}
+.c-col + .c-col{padding-left:12px;border-left:1px solid var(--line-soft)}
+.c-num{font-family:var(--mono);font-size:20px;line-height:1;font-weight:600;color:#d3d9e0;margin-bottom:10px}
+.c-card{padding:6px 8px;margin:0 -8px 4px;border-radius:6px}
+.c-card .top{display:flex;gap:6px;align-items:baseline}
+.c-card .n{font-family:var(--mono);font-size:10.5px;color:var(--faint)}
+.c-card .t{
+  margin-top:3px;color:var(--ink);line-height:1.45;overflow-wrap:break-word;white-space:normal;
+  display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden;
+}
+.c-card .s{display:inline-block;margin-top:5px;font-size:10px;color:var(--accent)}
+
+/* ---------- D · 阶梯 ---------- */
+.d-group{margin:0 0 26px}
+.d-head{padding:0 0 8px;border-bottom:1px solid var(--line);margin-bottom:2px}
+.d-wave{position:relative;margin-left:calc(var(--step) * 20px)}
+.d-wave + .d-wave{margin-top:10px}
+.d-wave[data-step="1"]::before,.d-wave[data-step="2"]::before,.d-wave[data-step="3"]::before{
+  content:"";position:absolute;left:-14px;top:-10px;width:12px;height:26px;
+  border-left:1px solid var(--line);border-bottom:1px solid var(--line);border-bottom-left-radius:6px;
+}
+.d-wave .row{padding:5px 8px;margin:0 -8px;align-items:baseline}
+.d-wave .row + .row{border-top:1px solid var(--line-soft);border-radius:0}
+
+/* ---------- 窄屏回退 ---------- */
+@media (max-width:640px){
+  .b-wave .row .t,.d-wave .row .t{
+    white-space:normal;display:-webkit-box;-webkit-line-clamp:2;
+    -webkit-box-orient:vertical;overflow:hidden;
+  }
+}
+@media (max-width:760px){
+  .c-flow{display:block;border-top:0;margin-top:6px}
+  .c-col{padding:0 0 12px}
+  .c-col + .c-col{padding-left:0;border-left:0;border-top:1px solid var(--line-soft);padding-top:12px}
+  .c-num{font-size:12px;color:#bfc7d0;margin-bottom:6px}
+}
+
+/* ---------- 对比页 ---------- */
+.cmp-block{margin:0 0 34px;padding-top:8px;border-top:2px solid #23262b}
+.cmp-cap{display:flex;align-items:baseline;gap:8px;margin:0 0 12px}
+.cmp-cap b{font-size:12px;letter-spacing:.02em}
+.cmp-cap span{font-size:11px;color:var(--faint)}
+
+/* ---------- 原型控件 ---------- */
+.switcher{
+  position:fixed;left:50%;bottom:18px;transform:translateX(-50%);
+  display:flex;align-items:center;gap:4px;padding:5px 6px;
+  background:#23262b;color:#e8eaed;border-radius:999px;
+  box-shadow:0 8px 26px rgba(20,24,30,.28);font-size:12px;
+  font-family:-apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;
+  user-select:none;z-index:99;
+}
+.switcher button{
+  all:unset;width:26px;height:26px;border-radius:999px;text-align:center;
+  line-height:26px;cursor:pointer;color:#c9ced6;
+}
+.switcher button:hover{background:rgba(255,255,255,.12);color:#fff}
+.switcher .label{padding:0 8px;white-space:nowrap}
+.switcher .label b{font-weight:600;margin-right:6px;color:#fff}
+.switcher .hint{padding:0 8px 0 2px;color:#8b929c;font-size:11px}
+</style>
+</head>
+<body>
+<div class="page">
+  <p class="head-note"><b>一次性原型</b> · 示例数据 · 底部深色条是原型控件，不属于界面本身</p>
+  <div id="app"></div>
+</div>
+<div class="switcher">
+  <button id="prev" title="上一个变体">‹</button>
+  <span class="label" id="label"></span>
+  <button id="next" title="下一个变体">›</button>
+  <span class="hint">← →</span>
+</div>
+<script>
+const ISSUES = {
+  120: { t: 'feat(account): 账号注册、登录、登出与改密（Redis 会话）', s: 'doing', by: [117] },
+  118: { t: 'feat(account): 实名指纹与收货地址 CRUD', s: 'todo', by: [120] },
+  119: { t: 'feat(campaign): Campaign 配置与公共场次详情', s: 'todo', by: [120] },
+  121: { t: 'feat(campaign): Allocation 配额、实时统计与手动回流', s: 'todo', by: [119] },
+  123: { t: 'feat(shared): 商品与场次详情缓存防护', s: 'todo', by: [117, 119], ext: 'order-svc#88' },
+  122: { t: 'feat(campaign): 限量商品编号池与预约', s: 'todo', by: [121, 119] },
+  27:  { t: 'chore: 术语检查扩到 issue 正文，堵住评审看不到的旧词', s: 'todo', by: [29] },
+  60:  { t: 'chore: 每日 Agent 语义审查文档（docs-semantic-review）', s: 'todo', by: [59] },
+  93:  { t: 'docs: 文档同步待人工判断', s: 'todo', by: [] }
+};
+const STATE = { todo: '待办', doing: '进行中' };
+const GROUPS = [
+  { num: 7, title: '示例 epic：订单中台实施路径', waves: [[120], [118, 119], [121, 123], [122]] },
+  { num: null, title: '未归入 epic', waves: [[27, 60, 93]] }
+];
+const total = (g) => g.waves.reduce((n, w) => n + w.length, 0);
+
+const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const num = (n) => `<span class="n">#${n}</span>`;
+const ext = (i) => (ISSUES[i].ext ? `<span class="ext">外部 ${esc(ISSUES[i].ext)}</span>` : '');
+const state = (i) => (ISSUES[i].s === 'todo' ? '' : `<span class="s">${STATE[ISSUES[i].s]}</span>`);
+
+/* ---------------- A · 现状 ---------------- */
+function renderA() {
+  const groups = GROUPS.map((g) => `
+    <div class="a-group">
+      <div class="a-head">
+        <span class="a-marker">${g.num === null ? '⌂' : '#' + g.num}</span>
+        <span class="a-title">${esc(g.title)}</span>
+        <span class="a-count">${total(g)} 个 issue</span>
+      </div>
+      ${g.waves.map((w, k) => `
+        <div class="a-wave">
+          <div class="a-wave-head">第 ${k + 1} 波 · 可并行</div>
+          <div class="a-rows">
+            ${w.map((i) => `
+              <div class="a-row">
+                <span class="a-n">#${i}</span>
+                <div class="a-main">
+                  <div class="a-t">${esc(ISSUES[i].t)}</div>
+                  ${ISSUES[i].by.length || ISSUES[i].ext ? `<div class="a-rel">${ISSUES[i].by.map((b) => `<span class="a-chip">被 #${b} 阻塞</span>`).join('')}${ISSUES[i].ext ? `<span class="a-chip">外部阻塞 ${esc(ISSUES[i].ext)}</span>` : ''}</div>` : ''}
+                </div>
+                <span class="a-state s-${ISSUES[i].s}">${STATE[ISSUES[i].s]}</span>
+              </div>`).join('')}
+          </div>
+        </div>`).join('')}
+    </div>`).join('');
+
+  return `
+    <div class="a-toolbar">共 9 个 issue</div>
+    ${groups}
+    <p class="a-legend">红色 chip = 被 #x 阻塞 · 虚线 chip = 外部阻塞（不参与分波） · 环上的 issue 放在同一波</p>`;
+}
+
+/* ---------------- B · 时间轴 ---------------- */
+function renderB(sep) {
+  return GROUPS.map((g) => `
+    <section class="b-group" data-sep="${sep}">
+      <header class="g-head b-head">
+        <span class="g-num">${g.num === null ? '⌂' : '#' + g.num}</span>
+        <span class="g-title">${esc(g.title)}</span>
+        <span class="g-sum">${g.waves.length} 波 / ${total(g)} 项</span>
+      </header>
+      <div class="b-waves" data-sep="${sep}">
+        ${g.waves.map((w, k) => `
+          <div class="b-wave">
+            <span class="b-num">${k + 1}</span>
+            ${w.map((i) => `
+              <div class="row">
+                ${num(i)}<span class="t">${esc(ISSUES[i].t)}</span>${ext(i)}${state(i)}
+              </div>`).join('')}
+          </div>`).join('')}
+      </div>
+    </section>`).join('');
+}
+
+/* ---------------- C · 横向泳道 ---------------- */
+function renderC() {
+  return GROUPS.map((g) => `
+    <section class="c-group">
+      <header class="g-head c-head">
+        <span class="g-num">${g.num === null ? '⌂' : '#' + g.num}</span>
+        <span class="g-title">${esc(g.title)}</span>
+      </header>
+      <div class="c-flow">
+        ${g.waves.map((w, k) => `
+          <div class="c-col">
+            <div class="c-num">${k + 1}</div>
+            ${w.map((i) => `
+              <div class="c-card row" style="display:block">
+                <div class="top">${num(i)}${state(i)}</div>
+                <div class="t">${esc(ISSUES[i].t)}</div>
+                ${ext(i)}
+              </div>`).join('')}
+          </div>`).join('')}
+      </div>
+    </section>`).join('');
+}
+
+/* ---------------- D · 阶梯 ---------------- */
+function renderD() {
+  return GROUPS.map((g) => `
+    <section class="d-group">
+      <header class="g-head d-head">
+        <span class="g-num">${g.num === null ? '⌂' : '#' + g.num}</span>
+        <span class="g-title">${esc(g.title)}</span>
+      </header>
+      ${g.waves.map((w, k) => {
+        const step = Math.min(k, 3);
+        return `
+        <div class="d-wave" data-step="${step}" style="--step:${step}">
+          ${w.map((i) => `
+            <div class="row">
+              ${num(i)}<span class="t">${esc(ISSUES[i].t)}</span>${ext(i)}${state(i)}
+            </div>`).join('')}
+        </div>`;
+      }).join('')}
+    </section>`).join('');
+}
+
+const NOTES = {
+  A: '现在的样子：每个波次一条标题、每个 issue 一个方框、每行一个状态和若干阻塞 chip',
+  B: '一条时间线：波次编号落在线上，删掉「可并行」和阻塞 chip，靠位置表示先后',
+  B1: '波次之间加一条向右淡出的细线：分得开，又不像表格',
+  B2: '波次之间加一条通栏细线：分隔最明确，代价是更像表格',
+  B3: '波次之间在时间轴上画一小段刻度：最轻，只有编号栏附近能看到',
+  B4: '分隔线从编号圆圈里长出来，一个波次配一条规则线',
+  C: '从左到右排：一波一列，用横向位置表示时间',
+  D: '阶梯缩进：越晚的波次越靠右，缩进本身就是依赖深度'
+};
+
+function renderAll() {
+  return ['B1', 'B2', 'B3', 'C', 'D']
+    .map((k) => `
+      <section class="cmp-block">
+        <p class="cmp-cap"><b>${k} · ${VARIANTS[k].name}</b><span>${NOTES[k]}</span></p>
+        ${VARIANTS[k].render()}
+      </section>`)
+    .join('');
+}
+
+const VARIANTS = {
+  A: { name: '现状', render: renderA },
+  B: { name: '时间轴', render: () => renderB('fade') },
+  B1: { name: '分隔·渐隐线', render: () => renderB('fade') },
+  B2: { name: '分隔·通栏线', render: () => renderB('line') },
+  B3: { name: '分隔·刻度', render: () => renderB('tick') },
+  B4: { name: '分隔·从圆圈长出', render: () => renderB('rule') },
+  C: { name: '横向泳道', render: renderC },
+  D: { name: '阶梯', render: renderD },
+  ALL: { name: '全部对比', render: renderAll }
+};
+const KEYS = Object.keys(VARIANTS);
+
+function current() {
+  const v = new URLSearchParams(location.search).get('variant');
+  return VARIANTS[v] ? v : 'A';
+}
+
+function draw(v) {
+  document.getElementById('app').innerHTML = VARIANTS[v].render();
+  document.getElementById('label').innerHTML = `<b>${v}</b>${VARIANTS[v].name}`;
+  document.title = `${v} · ${VARIANTS[v].name} · 执行顺序原型`;
+}
+
+function go(delta) {
+  const at = KEYS.indexOf(current());
+  const next = KEYS[(at + delta + KEYS.length) % KEYS.length];
+  history.replaceState(null, '', `?variant=${next}`);
+  draw(next);
+}
+
+window.addEventListener('keydown', (e) => {
+  if (e.target.closest('input, textarea, [contenteditable]')) return;
+  if (e.key === 'ArrowLeft') { e.preventDefault(); go(-1); }
+  if (e.key === 'ArrowRight') { e.preventDefault(); go(1); }
+});
+document.getElementById('prev').addEventListener('click', () => go(-1));
+document.getElementById('next').addEventListener('click', () => go(1));
+draw(current());
+</script>
+</body>
+</html>
