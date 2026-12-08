@@ -2,10 +2,14 @@
   "manifestVersion": 2,
   "id": "github-board",
   "name": "GitHub 关系看板",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "publisher": "a-runshine",
   "license": "MIT",
   "description": "把 GitHub issue 与 PR 的显式关系画出来。",
+  "cover": {
+    "path": "assets/cover.webp",
+    "alt": "浅色纸面上的执行顺序视图：四个波次各有一个编号圆点，横线从圆点向右延伸，每行是 issue 标题、标签和状态。"
+  },
   "engines": { "orca": ">=1.4.292" },
   "execution": "trusted-worker",
   "pluginApi": 1,
