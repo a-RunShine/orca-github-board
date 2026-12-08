@@ -24,6 +24,7 @@
 - [仓库设置](process/repo-setup.md) — issue tracker、标签、领域文档
 - [v0.1.0 spec 与 tickets](process/spec-v1.md) — spec #1、11 张子 issue 与阻塞边
 - [v0.1.0 实现与验收](process/implementation.md) — 提交范围、两个入口、真实仓库冒烟、用户故事逐段结论
+- [发版节奏](process/release-cadence.md) — 什么时候发版、怎么定版本号
 
 ## 未决
 

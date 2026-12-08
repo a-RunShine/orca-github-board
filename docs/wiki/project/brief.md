@@ -21,4 +21,6 @@
 
 2026-12-08：为通过社区目录审核（[issue #29](https://github.com/a-RunShine/orca-github-board/issues/29)），v0.2.5 把显示名改为 `I wanna see the issues! (unofficial)` 并在描述和 README 里写明非官方；同时把安装包从 8.1 MB 压到约 1.3 MB。目录状态见 [wiki 首页](../index.md) 的「当前状态」。
 
+2026-12-08：发布后收尾：v0.2.5 已合并进 `main`（`e8be374`），本地分支已删；仓库 About 同步改成「非官方 Orca 插件：把 GitHub issue / PR 之间的显式关系画出来。」。
+
 相关：[关系范围](../decisions/relationship-scope.md)、[仓库绑定](../decisions/repo-binding.md)、[只读第一版](../decisions/read-only-v1.md)、[UI 形态](../decisions/ui-shape.md)。
