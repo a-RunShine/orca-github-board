@@ -1,7 +1,7 @@
 import { mountBoard } from './ui/board.ts'
 
 async function start(): Promise<void> {
-  document.title = 'GitHub 关系看板'
+  document.title = 'I wanna see the issues!'
   // One handshake so Orca registers this tab; the pointer file's content is ignored and never written.
   try {
     await orca.document?.get()

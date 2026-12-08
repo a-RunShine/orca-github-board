@@ -1,4 +1,4 @@
-# Orca GitHub 关系看板
+# I wanna see the issues!
 
 一个把 GitHub issue 与 PR 之间显式关系画出来的 Orca 插件。看板跟随当前 Orca 工作区对应的仓库。
 

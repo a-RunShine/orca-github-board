@@ -94,7 +94,7 @@ function buildShell(root: HTMLElement, surface: BoardSurface): Elements {
   const header = el('header', 'ghb-header')
   const heading = el('div', 'ghb-heading')
   heading.append(
-    el('h1', 'ghb-title', 'GitHub 关系看板'),
+    el('h1', 'ghb-title', 'I wanna see the issues!'),
     el('p', 'ghb-subtitle', 'issue 与 PR 的显式关系')
   )
 

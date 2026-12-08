@@ -101,4 +101,4 @@ index.html?variant=A&container=editor&type=all
 - 只画 GitHub 原生字段。正文里手写的「依赖 #123」不会出现，真实仓库可能比这份示例稀疏。
 - 关系线按卡片的实际位置测量后绘制；窗口缩放或列滚动后会重画，但不是产品级的布局算法。
 - 「在 GitHub 打开」这类真实跳转没有实现，所有点击都只在这个页面内切换。
-- 截图在 `prototype/shots/`，命名是 `变体-容器.png`，另有 `a-hover`、`a-drawer`、`b-focus` 三张交互状态。
+- 原型截图原在 `prototype/shots/`（命名 `变体-容器.png`，另有 `a-hover`、`a-drawer`、`b-focus` 三张交互状态）。为控制安装包体积，v0.2.5 起从主分支移出；需要时在 v0.2.4 的 tag 里找。

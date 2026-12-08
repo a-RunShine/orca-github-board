@@ -1,7 +1,7 @@
 import { mountBoard } from './ui/board.ts'
 
 function start(): void {
-  document.title = 'GitHub 关系看板'
+  document.title = 'I wanna see the issues!'
   const root = document.createElement('div')
   root.id = 'app'
   document.body.append(root)

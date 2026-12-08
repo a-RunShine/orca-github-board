@@ -5,7 +5,7 @@
 ## 合并前
 
 1. 把 `orca-plugin.json` 的 `version` 改成 spec 的版本；顺手搜一遍 README 和 docs 里过期的当前版本。
-2. 重拍受影响的截图：`sh scripts/shots.sh`（可加名字过滤，例如 `sh scripts/shots.sh rail`）；更新 `docs/shots/README.md` 的表格和复现说明。
+2. 重拍受影响的截图：`sh scripts/shots.sh`（可加名字过滤，例如 `sh scripts/shots.sh rail`）；脚本产出 WebP，更新 `docs/shots/README.md` 的表格和复现说明。主分支保持 tracked 总量 ≤ 2 MB，`docs/shots` 不放 PNG（pre-commit 会拦）。
 3. 跑 `orca plugin test .`、`orca plugin validate .`、`orca plugin check .`。
 4. 决策有变时更新 `docs/adr/` 和 `GLOSSARY.md`。
 5. PR 标题用 `vX.Y.Z：…`；正文里每个关闭项单独一行 `Closes #N`，spec 和票都要列。

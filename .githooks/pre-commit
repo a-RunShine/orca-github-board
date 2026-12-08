@@ -1,6 +1,7 @@
 #!/bin/sh
-# Run the plugin's own checks before every commit, so a broken UI file or
-# manifest never reaches a worker branch or main. One-time setup per clone:
+# Run the plugin's own checks and the package size budget before every commit,
+# so a broken UI file, a bloated tree or a large screenshot never reaches a
+# worker branch or main. One-time setup per clone:
 #   git config core.hooksPath .githooks
 # Bypass a single commit with `git commit --no-verify` only when you know the
 # check failure is unrelated to what you are committing.
@@ -11,6 +12,25 @@ set -e
 # this checkout instead of the fixture.
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY \
   GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_PREFIX GIT_QUARANTINE_PATH GIT_COMMON_DIR
+
+# The plugin directory checks the tagged tree's total size. Screenshots ship as
+# WebP and stay under the budget; prototype screenshots live in history only.
+if git ls-files 'docs/shots/*.png' | grep -q .; then
+  echo "pre-commit: docs/shots must ship WebP, not PNG:" >&2
+  git ls-files 'docs/shots/*.png' >&2
+  exit 1
+fi
+if git ls-files 'prototype/shots/*' | grep -q .; then
+  echo "pre-commit: prototype/shots stays out of the released tree." >&2
+  exit 1
+fi
+if [ -n "$(git ls-files)" ]; then
+  bytes=$(git ls-files -z | xargs -0 stat -f%z | awk '{s+=$1} END {print s+0}')
+  if [ "$bytes" -gt 2097152 ]; then
+    echo "pre-commit: tracked tree is $((bytes / 1024)) KB; the budget is 2048 KB." >&2
+    exit 1
+  fi
+fi
 
 ORCA=${ORCA_CLI_COMMAND:-orca}
 if ! command -v "$ORCA" >/dev/null 2>&1; then

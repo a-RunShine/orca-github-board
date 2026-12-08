@@ -1,4 +1,4 @@
-# Orca GitHub 关系看板 — Wiki
+# I wanna see the issues! — Wiki
 
 本 wiki 记录这个项目的决定、调研和未决问题。所有结论都带日期；代码相关结论带提交号。来源（issue、调研、对话）只引用，不复制。
 

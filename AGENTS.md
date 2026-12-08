@@ -1,4 +1,4 @@
-# Orca GitHub 关系看板
+# I wanna see the issues!
 
 一个 Orca 插件：把 GitHub issue 与 PR 之间的关系显式画出来，而不是平铺成互不相干的卡片。
 
