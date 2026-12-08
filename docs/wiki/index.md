@@ -1,6 +1,10 @@
-# Orca GitHub 关系看板 — Wiki
+# I wanna see the issues! — Wiki
 
 本 wiki 记录这个项目的决定、调研和未决问题。所有结论都带日期；代码相关结论带提交号。来源（issue、调研、对话）只引用，不复制。
+
+## 当前状态
+
+2026-12-08：v0.2.5 准备发布。显示名改为 `I wanna see the issues! (unofficial)`，补了非官方声明；安装包从 8.1 MB 压到约 1.3 MB。社区目录里 v0.2.4 处于 `under-review`（名字、体积），合并并打 `v0.2.5` tag 后会自动重查。背景见 [issue #29](https://github.com/a-RunShine/orca-github-board/issues/29)。
 
 ## 项目与决定
 

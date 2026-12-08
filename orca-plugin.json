@@ -1,11 +1,11 @@
 {
   "manifestVersion": 2,
   "id": "github-board",
-  "name": "GitHub 关系看板",
-  "version": "0.2.4",
+  "name": "I wanna see the issues! (unofficial)",
+  "version": "0.2.5",
   "publisher": "a-runshine",
   "license": "MIT",
-  "description": "把 GitHub issue 与 PR 的显式关系画出来。",
+  "description": "非官方社区插件，与 GitHub 无隶属或背书关系。把 GitHub issue 与 PR 的显式关系画出来。",
   "cover": {
     "path": "assets/cover.webp",
     "alt": "浅色纸面上的执行顺序视图：四个波次各有一个编号圆点，横线从圆点向右延伸，每行是 issue 标题、标签和状态。"
@@ -16,14 +16,14 @@
   "main": "src/worker/main.ts",
   "contributes": {
     "panels": [
-      { "id": "board", "title": "GitHub 关系看板", "icon": "layers", "entry": "src/panel.ts", "ui": "html", "whenHidden": "keep" }
+      { "id": "board", "title": "I wanna see the issues!", "icon": "layers", "entry": "src/panel.ts", "ui": "html", "whenHidden": "keep" }
     ],
     "customEditors": [
-      { "id": "board", "title": "GitHub 关系看板", "extensions": [".ghboard"], "entry": "src/editor.ts", "frame": "isolated" }
+      { "id": "board", "title": "I wanna see the issues!", "extensions": [".ghboard"], "entry": "src/editor.ts", "frame": "isolated" }
     ],
     "commands": [
-      { "id": "githubBoard.open", "title": "打开 GitHub 关系看板", "when": "workspace" },
-      { "id": "githubBoard.refresh", "title": "刷新关系看板", "when": "workspace" }
+      { "id": "githubBoard.open", "title": "打开 issue 看板", "when": "workspace" },
+      { "id": "githubBoard.refresh", "title": "刷新 issue 看板", "when": "workspace" }
     ],
     "settings": [
       { "key": "repoOverride", "title": "仓库覆盖", "description": "owner/name；留空则使用当前工作区的仓库。", "type": "string", "default": "" },

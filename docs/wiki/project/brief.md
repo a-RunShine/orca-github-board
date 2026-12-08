@@ -19,4 +19,6 @@
 
 2026-12-07：v0.1.0 实现完成并通过自用验收；两个入口、真实仓库和截图都跑通，记录见[实现与验收](../process/implementation.md)。
 
+2026-12-08：为通过社区目录审核（[issue #29](https://github.com/a-RunShine/orca-github-board/issues/29)），v0.2.5 把显示名改为 `I wanna see the issues! (unofficial)` 并在描述和 README 里写明非官方；同时把安装包从 8.1 MB 压到约 1.3 MB。目录状态见 [wiki 首页](../index.md) 的「当前状态」。
+
 相关：[关系范围](../decisions/relationship-scope.md)、[仓库绑定](../decisions/repo-binding.md)、[只读第一版](../decisions/read-only-v1.md)、[UI 形态](../decisions/ui-shape.md)。

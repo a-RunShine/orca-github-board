@@ -6,7 +6,7 @@
 
 - 模型/worker 行为：在 `board.get` 测试缝里使用和票一致的编号与关系。
 - 无法用历史数据复现（相关 issue 已关闭等）：在 PR 里写明原因，并用当前数据的等价检查替代（例如现在 open 的依赖图）。
-- UI 票：除了测试，给出可复现的截图或几何证据，不要只凭“代码看起来对”。截图流程见 `docs/shots/README.md` 和 `scripts/shots.sh`。
+- UI 票：除了测试，给出可复现的截图或几何证据，不要只凭“代码看起来对”。截图流程、宿主限流和状态重挂的坑见 `docs/shots/README.md` 和 `scripts/shots.sh`。
 
 ## 完成前
 

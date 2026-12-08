@@ -1,8 +1,8 @@
-# Orca GitHub 关系看板
+# I wanna see the issues!
 
 一个 Orca 插件：把 GitHub issue 与 PR 之间的关系显式画出来，而不是平铺成互不相干的卡片。
 
-当前阶段：产品设计与 UI 原型。相关材料在 `docs/research/` 和 `docs/adr/`，原型在 `prototype/`。
+当前版本与发布状态见 `docs/wiki/index.md` 的「当前状态」；设计材料在 `docs/research/` 和 `docs/adr/`，原型在 `prototype/`。
 
 ## 给 agent 的约定
 
