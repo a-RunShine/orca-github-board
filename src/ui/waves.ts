@@ -23,7 +23,6 @@ type RenderContext = {
   model: BoardModel
   byNumber: Map<number, IssueNode>
   options: WaveViewOptions
-  jump: (number: number) => void
 }
 
 /**
@@ -51,8 +50,7 @@ export function renderWaveView(model: BoardModel, options: WaveViewOptions): HTM
   const context: RenderContext = {
     model,
     byNumber: new Map(model.issues.map((issue) => [issue.number, issue])),
-    options,
-    jump: createJump(view, model)
+    options
   }
 
   const container = element('div', 'ghb-wave-groups')
@@ -71,13 +69,6 @@ export function renderWaveView(model: BoardModel, options: WaveViewOptions): HTM
   }
 
   view.append(container)
-  view.append(
-    element(
-      'p',
-      'ghb-issue-legend',
-      '红色 chip = 被 #x 阻塞 · 虚线 chip = 外部阻塞（不参与分波） · 环上的 issue 放在同一波'
-    )
-  )
 
   // Same narrow rule as the tree: watch the frame, never the box this render mutates.
   const narrow = (): void => {
@@ -97,16 +88,16 @@ function renderWaveGroup(
   const total = group.waves.reduce((sum, wave) => sum + wave.issueNumbers.length, 0)
   if (total === 0) return null
 
-  const section = element('section', 'ghb-issue-group ghb-wave-group')
+  const section = element('section', 'ghb-wave-group')
   section.dataset.kind = group.kind
 
   const root = epicRoot(group.key)
   const marker = group.kind === 'epic' ? (root === null ? '#' : `#${root}`) : '⌂'
-  const head = element('div', 'ghb-issue-group-head')
+  const head = element('div', 'ghb-wave-group-head')
   head.append(
     element('span', 'ghb-group-marker', marker),
     element('span', 'ghb-group-title', group.title),
-    element('span', 'ghb-group-count', `${total} 个 issue`)
+    element('span', 'ghb-wave-summary', `${group.waves.length} 波 / ${total} 项`)
   )
   section.append(head)
 
@@ -120,7 +111,8 @@ function renderWave(wave: Wave, context: RenderContext): HTMLElement {
   const box = element('div', 'ghb-wave')
   if (wave.cycle) box.dataset.cycle = 'true'
 
-  box.append(element('div', 'ghb-wave-head', `第 ${wave.index} 波 · 可并行`))
+  // The number starts the wave's rule line; sequence comes from position, not a heading.
+  box.append(element('span', 'ghb-wave-num', String(wave.index)))
 
   if (wave.cycle) {
     box.append(
@@ -175,17 +167,20 @@ function renderWaveRow(
   titleLine.append(element('span', 'ghb-issue-title', issue.title))
   main.append(titleLine)
 
-  const relations = relationChips(issue, context)
+  const relations = externalChips(issue)
   if (relations) main.append(relations)
   row.append(main)
 
-  row.append(
-    element(
-      'span',
-      `ghb-work-state ghb-state-${issue.workState}`,
-      ISSUE_WORK_STATE_LABELS[issue.workState]
+  // 待办 is the default; only a state that carries information earns a pill.
+  if (issue.workState !== 'todo') {
+    row.append(
+      element(
+        'span',
+        `ghb-work-state ghb-state-${issue.workState}`,
+        ISSUE_WORK_STATE_LABELS[issue.workState]
+      )
     )
-  )
+  }
   row.append(element('span', 'ghb-issue-people', peopleText(issue.assignees)))
 
   if (context.options.onFocus) {
@@ -205,54 +200,25 @@ function renderWaveRow(
   return row
 }
 
-/** The row's blocker chips: same-repo blockers first, then cross-repo externals. */
-function relationChips(issue: IssueNode, context: RenderContext): HTMLElement | null {
+/**
+ * Only cross-repo blockers get a chip: a same-repo blocker is the wave above, which
+ * the rule line already shows. The external one has no position to read it from.
+ */
+function externalChips(issue: IssueNode): HTMLElement | null {
+  const external = issue.crossRepoBlockedBy ?? []
+  if (external.length === 0) return null
+
   const line = element('span', 'ghb-issue-rel')
-
-  const chip = (className: string, text: string, title: string, onClick: () => void): void => {
-    addRelationChip(line, className, text, title, onClick)
-  }
-
-  for (const number of issue.blockedBy) {
-    const blocker = context.byNumber.get(number)
-    const satisfied = blocker === undefined || blocker.state === 'closed'
-    chip(
-      'ghb-rel-in',
-      `被 #${number} 阻塞`,
-      satisfied
-        ? `#${number} 已关闭或不可见，不再阻塞本行`
-        : `#${number} 阻塞了本行；点击跳到 #${number}`,
-      () => context.jump(number)
-    )
-  }
-  for (const reference of issue.crossRepoBlockedBy ?? []) {
-    chip(
+  for (const reference of external) {
+    addRelationChip(
+      line,
       'ghb-rel-in ghb-rel-cross',
       `外部阻塞 ${reference}`,
       `${reference} 是跨仓库阻塞，拿不到对方状态，不参与分波；点击在 GitHub 打开`,
       () => openReference(reference)
     )
   }
-
-  return line.childElementCount > 0 ? line : null
-}
-
-/** Scrolls to another row in this layout and flashes it; a hidden row opens on GitHub. */
-function createJump(view: HTMLElement, model: BoardModel): (number: number) => void {
-  return (number: number): void => {
-    const row = view.querySelector<HTMLElement>(`.ghb-wave-row[data-issue="${number}"]`)
-    if (!row) {
-      void orca.shell?.openExternal(`${model.repo.url}/issues/${number}`)
-      return
-    }
-    row.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
-    row.classList.remove('ghb-flash')
-    // Read a layout property so re-adding the class restarts the animation.
-    void row.offsetWidth
-    row.classList.add('ghb-flash')
-    setTimeout(() => row.classList.remove('ghb-flash'), 1200)
-    row.focus({ preventScroll: true })
-  }
+  return line
 }
 
 function emptyState(model: BoardModel, options: WaveViewOptions): HTMLElement {

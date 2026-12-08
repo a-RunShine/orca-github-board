@@ -27,6 +27,9 @@ export const STYLES = `
     --ghb-faint: var(--orca-muted-foreground, #9b978e);
     --ghb-line: var(--orca-border, #d0d7de);
     --ghb-line-soft: var(--orca-border, #e3e6ea);
+    /* Execution-order rules: strong enough to start a wave, soft enough to fade out. */
+    --ghb-rule: #d7dee6;
+    --ghb-rule-soft: #e8ecf0;
     --ghb-surface: var(--orca-background, #ffffff);
     --ghb-soft-line: #8a93a0;
     --ghb-soft-border: rgba(138, 147, 160, 0.55);
@@ -107,6 +110,8 @@ export const STYLES = `
     --ghb-faint: var(--orca-muted-foreground, #8b9098);
     --ghb-line: var(--orca-border, #3b3f45);
     --ghb-line-soft: var(--orca-border, #33373c);
+    --ghb-rule: #454b53;
+    --ghb-rule-soft: #363b42;
     --ghb-surface: var(--orca-background, #1e1f22);
     --ghb-soft-line: #8b9098;
     --ghb-soft-border: rgba(160, 164, 172, 0.5);
@@ -1360,7 +1365,10 @@ export const STYLES = `
   .ghb-rail-chain-7 { stroke: var(--ghb-chain-7); }
   .ghb-rail-chain-8 { stroke: var(--ghb-chain-8); }
 
-  /* --- Issue execution order (waves) --- */
+  /* --- Issue execution order (waves) ---
+     The numbered circle is the start of its wave's rule line, and the rules are
+     spaced down a single spine, so sequence reads from position rather than from
+     a "第 N 波" heading on every batch. */
   .ghb-wave-view {
     margin-bottom: 18px;
   }
@@ -1368,36 +1376,86 @@ export const STYLES = `
   .ghb-wave-groups {
     display: flex;
     flex-direction: column;
+    gap: 24px;
+  }
+
+  .ghb-wave-group-head {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    min-width: 0;
+    padding: 0 0 10px;
+  }
+
+  .ghb-wave-summary {
+    flex: none;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 10.5px;
+    color: var(--ghb-faint);
   }
 
   .ghb-wave-list {
-    display: flex;
-    flex-direction: column;
+    position: relative;
+    padding-left: 34px;
+  }
+
+  /* The spine connects the wave numbers; it stops at the last circle's row. */
+  .ghb-wave-list::before {
+    content: "";
+    position: absolute;
+    left: 9px;
+    top: 9px;
+    bottom: 6px;
+    width: 1px;
+    background: var(--ghb-line-soft);
   }
 
   .ghb-wave {
-    padding: 7px 10px 9px;
-    border-bottom: 1px solid var(--ghb-line-soft);
+    position: relative;
+    padding: 16px 0 6px;
   }
 
-  .ghb-wave:last-child {
-    border-bottom: 0;
+  /* Grows out of the numbered circle, then fades so it never reads as a table row. */
+  .ghb-wave::before {
+    content: "";
+    position: absolute;
+    left: -16px;
+    right: 0;
+    top: 7px;
+    height: 1px;
+    pointer-events: none;
+    background: linear-gradient(
+      90deg,
+      var(--ghb-rule) 0%,
+      var(--ghb-rule-soft) 58%,
+      rgba(0, 0, 0, 0) 100%
+    );
   }
 
-  /* The wave heading doubles as the separator between parallel batches. */
-  .ghb-wave-head {
-    padding: 1px 2px 6px;
-    font-size: 11px;
+  .ghb-wave-num {
+    position: absolute;
+    left: -34px;
+    top: 0;
+    width: 18px;
+    height: 18px;
+    border: 1px solid var(--ghb-rule);
+    border-radius: 50%;
+    background: var(--ghb-surface);
+    color: var(--ghb-accent-3);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 9.5px;
     font-weight: 600;
-    color: var(--ghb-accent);
+    line-height: 16px;
+    text-align: center;
   }
 
-  .ghb-wave[data-cycle="true"] .ghb-wave-head {
+  .ghb-wave[data-cycle="true"] .ghb-wave-num {
     color: var(--ghb-warn);
+    border-color: var(--ghb-warn-border);
   }
 
   .ghb-wave-hint {
-    margin: 0 0 7px;
+    margin: 0 0 6px;
     padding: 4px 8px;
     border-left: 3px solid var(--ghb-warn);
     border-radius: 0 5px 5px 0;
@@ -1409,20 +1467,22 @@ export const STYLES = `
   .ghb-wave-rows {
     display: flex;
     flex-direction: column;
-    gap: 4px;
   }
 
   .ghb-wave-row {
     display: flex;
-    align-items: center;
-    gap: 7px;
+    align-items: baseline;
+    gap: 9px;
     min-width: 0;
     padding: 5px 8px;
-    border: 1px solid var(--ghb-line-soft);
+    margin: 0 -8px;
     border-radius: 6px;
-    background: var(--ghb-surface);
     cursor: pointer;
     transition: background 0.12s, opacity 0.12s;
+  }
+
+  .ghb-wave-row + .ghb-wave-row {
+    margin-top: 2px;
   }
 
   .ghb-wave-row:hover {
@@ -1448,21 +1508,39 @@ export const STYLES = `
   }
 
   .ghb-wave-row .ghb-issue-number {
-    min-width: 36px;
+    min-width: 34px;
   }
 
-  .ghb-wave-row.ghb-flash {
-    animation: ghb-issue-flash 1.1s ease;
+  /* 380px: the gutter tightens; labels, people and the shortcut give way. */
+  .ghb-issue-view[data-narrow="true"] .ghb-wave-list {
+    padding-left: 28px;
   }
 
-  /* 380px: the row stays a single column; labels, people and the shortcut give way. */
+  .ghb-issue-view[data-narrow="true"] .ghb-wave-list::before {
+    left: 8px;
+  }
+
   .ghb-issue-view[data-narrow="true"] .ghb-wave {
-    padding: 6px 7px 8px;
+    padding: 14px 0 4px;
+  }
+
+  .ghb-issue-view[data-narrow="true"] .ghb-wave::before {
+    left: -12px;
+    top: 6px;
+  }
+
+  .ghb-issue-view[data-narrow="true"] .ghb-wave-num {
+    left: -28px;
+    width: 16px;
+    height: 16px;
+    font-size: 9px;
+    line-height: 14px;
   }
 
   .ghb-issue-view[data-narrow="true"] .ghb-wave-row {
-    gap: 5px;
+    gap: 6px;
     padding: 5px 6px;
+    margin: 0 -6px;
   }
 
   .ghb-issue-view[data-narrow="true"] .ghb-wave-row .ghb-issue-number {

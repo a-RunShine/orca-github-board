@@ -6,7 +6,7 @@
 
 2026-12-07（T11）重拍了 v0.1.0 的 11 张：修掉 `box-sizing` 导致的 20px 横向溢出后，跨仓库 chip（如 `other-org/platform#42`）在宽栏和 380px 窄栏里都完整显示，过长时换行或省略，不再被右边缘裁掉。
 
-2026-12-07（v0.2.0）补拍了依赖树 chip、关系线、依赖轨道和执行顺序。这组图是 Orca 当时的**深色**主题；`issues-tree-wide/narrow` 已换成深色新图，其余 v0.1.0 的图仍是浅色。深色是在窗口可见状态下按当前主题拍的（`themeApplied: false`），没有伪造；浅色主题的 v0.2.0 图需要把 Orca 窗口隐藏或最小化后用 `--theme light` 补拍。
+2026-12-07（v0.2.0）补拍了依赖树 chip、关系线、依赖轨道和执行顺序。这组图是 Orca 当时的**深色**主题；`issues-tree-wide/narrow` 已换成深色新图，其余 v0.1.0 的图仍是浅色。深色是在窗口可见状态下按当前主题拍的（`themeApplied: false`），没有伪造；浅色主题的 v0.2.0 图需要把 Orca 窗口隐藏或最小化后用 `--theme light` 补拍。2026-12-08（v0.2.1）重拍了 `issues-order-*`，这一轮是浅色主题。
 
 宽度低于 900px（右侧栏、窄编辑器）时标签不再隐藏：标签放在标题和关系 chip 下面单独一行，用色点 + 文字，和可点的关系 chip 区分；900px 及以上回到标题右侧。代价是有标签的行会多一层，`issues-tree-panel-500.png` 是 500px 的基准图。
 
@@ -22,8 +22,8 @@
 | `issues-rail-wide.png` | Issue | 依赖树 | 1200 | 打开「依赖轨道」，所有阻塞边分道显示，箭头指向被阻塞行 |
 | `issues-rail-active-wide.png` | Issue | 依赖树 | 1200 | 轨道 + 关系线同时打开，钉住 #106；轨道上 #106 的边高亮，其余淡出 |
 | `issues-rail-narrow.png` | Issue | 依赖树 | 380 | `issueRail=true` 但窄栏不显示轨道和开关，无横向溢出 |
-| `issues-order-wide.png` | Issue | 执行顺序 | 1200×1500 | 每个 epic 一个区块，区块内按波次排列；含跨 epic 和外部阻塞 |
-| `issues-order-narrow.png` | Issue | 执行顺序 | 380 | 波次纵向堆叠，行内容压缩 |
+| `issues-order-wide.png` | Issue | 执行顺序 | 1200×1500 | 每个 epic 一个区块；波次编号落在时间轴的圆点上，横线从圆点向右淡出；含跨 epic 和外部阻塞 |
+| `issues-order-narrow.png` | Issue | 执行顺序 | 380 | 同上，编号栏和行内容一起压缩 |
 | `issues-order-cycle.png` | Issue | 执行顺序 | 1200 | 从 `issues-order-wide.png` 裁出的「未归入 epic」区块：阻塞环提示和同波项 |
 | `pr-tree-wide.png` | PR | 依赖树 | 1200 | PR 栈 #201 → #203、同 issue 的 #204/#205、独立 PR #206 |
 | `pr-tree-narrow.png` | PR | 依赖树 | 380 | 同上，窄栏隐藏评审状态和负责人 |
