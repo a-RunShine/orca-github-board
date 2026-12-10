@@ -595,7 +595,7 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
     try {
       await orca.plugin.request('board.setDataSource', {
         source,
-        surface,
+        surface: options.surface,
         ...(workspaceId ? { workspaceId } : {})
       })
     } catch {
@@ -937,7 +937,7 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
       result = await orca.plugin.request('board.get', {
         includeClosed: showClosed,
         refresh: request.refresh === true,
-        surface,
+        surface: options.surface,
         ...(request.source ? { source: request.source } : {}),
         ...(workspaceId ? { workspaceId } : {})
       })
