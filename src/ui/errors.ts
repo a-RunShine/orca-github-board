@@ -24,19 +24,22 @@ export function describeError(error: BoardError): ErrorDescription {
     case 'no_workspace':
       return {
         title: '没有打开的工作区',
-        detail: '选择一个 GitHub 仓库，或先在 Orca 里打开一个工作区。',
+        detail:
+          '选择一个 GitHub 仓库，或先在 Orca 里打开一个工作区；工作区含 .scratch/<功能>/issues/ 时也可切换到本地 .scratch/ 数据源。',
         actions: ['repo-picker', 'retry']
       }
     case 'no_remote':
       return {
         title: '工作区没有 git remote',
-        detail: '从下面选择一个仓库，或在设置里填写仓库覆盖（owner/name）。',
+        detail:
+          '从下面选择一个仓库，或在设置里填写仓库覆盖（owner/name）；也可以在工作区创建 .scratch/<功能>/issues/ 或切换到顶栏「本地 .scratch/」数据源。',
         actions: ['repo-picker', 'retry']
       }
     case 'not_github_remote':
       return {
         title: '当前工作区不是 GitHub 仓库',
-        detail: '选择下面一个 GitHub 仓库，或在设置里填写仓库覆盖（owner/name）。',
+        detail:
+          '选择下面一个 GitHub 仓库，或在设置里填写仓库覆盖（owner/name）；也可切换到顶栏「本地 .scratch/」数据源读取本地议题。',
         actions: ['repo-picker', 'retry']
       }
     case 'repo_not_found':

@@ -1,12 +1,22 @@
-import type { BoardError, BoardResult } from './worker/model.ts'
+import type { BoardError, BoardResult, DataSource } from './worker/model.ts'
 
 export {}
 
 declare module 'orca' {
   interface PluginRequests {
     'board.get': {
-      input: { includeClosed?: boolean; refresh?: boolean; demo?: boolean }
+      input: {
+        includeClosed?: boolean
+        refresh?: boolean
+        demo?: boolean
+        source?: DataSource
+        workspaceId?: string
+      }
       output: BoardResult
+    }
+    'board.setDataSource': {
+      input: { source: DataSource; workspaceId?: string }
+      output: { ok: true; source: DataSource; workspaceId?: string }
     }
     'board.setDemo': {
       input: { on: boolean; variant?: 'default' | 'empty' | 'stale' }

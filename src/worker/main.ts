@@ -3,6 +3,7 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import { isAbsolute, join, relative, resolve } from 'node:path'
 import '../protocol.ts'
 import {
+  dataSourceStorageKey,
   VIEW_ACTIVE_KEY,
   VIEW_FOCUS_KEYS,
   VIEW_ISSUE_LINES_KEY,
@@ -17,7 +18,7 @@ import { demoModel, isDemoVariant, type DemoVariant } from './demo.ts'
 import { messageOf } from './errors.ts'
 import { fetchGitHubData } from './github.ts'
 import { hasLocalScratch, readLocalBoard } from './local.ts'
-import type { BoardError, BoardModel, BoardResult } from './model.ts'
+import type { BoardError, BoardModel, BoardResult, DataSource } from './model.ts'
 import {
   listWorkspaceRepos,
   readRepoOverride,
@@ -43,32 +44,45 @@ export default function activate(orca: OrcaWorkerApi): void {
         return { ok: true, model: demoModel({ includeClosed, variant }) }
       }
 
-      const repo = await resolveTargetRepo(orca)
+      const requestedWorkspaceId = input?.workspaceId?.trim() || undefined
+      const workspace = await readWorkspace(orca, requestedWorkspaceId)
+      const activeWorkspaceId = workspace.ok ? workspace.workspace.id : requestedWorkspaceId
+      const storedSource = activeWorkspaceId
+        ? await readStoredDataSource(orca, activeWorkspaceId)
+        : null
+      const explicitSource = isDataSource(input?.source) ? input.source : storedSource
+
+      if (explicitSource === 'local') {
+        if (!workspace.ok) return workspace
+        return await loadLocalResult(orca, workspace.workspace, includeClosed)
+      }
+
+      const repo = await resolveTargetRepo(orca, requestedWorkspaceId)
       if (!repo.ok) {
-        if (repo.error.code === 'no_remote' && !(await readRepoOverride(orca))) {
-          const workspace = await readWorkspace(orca)
-          if (workspace.ok && (await hasLocalScratch(workspace.workspace.path))) {
-            const currentBranch = await readCurrentBranch(orca)
-            const model = await readLocalBoard({
-              workspacePath: workspace.workspace.path,
-              workspaceName: workspace.workspace.displayName,
-              includeClosed,
-              currentBranch
-            })
-            return { ok: true, model }
-          }
+        if (
+          explicitSource === null &&
+          repo.error.code === 'no_remote' &&
+          !(await readRepoOverride(orca)) &&
+          workspace.ok &&
+          (await hasLocalScratch(workspace.workspace.path))
+        ) {
+          return await loadLocalResult(orca, workspace.workspace, includeClosed)
         }
         return repo
       }
 
-      const currentBranch = await readCurrentBranch(orca)
-      const withBranch = (model: BoardModel): BoardModel =>
-        currentBranch ? { ...model, currentBranch } : model
+      const currentBranch =
+        (workspace.ok ? workspace.workspace.branch : '') || (await readCurrentBranch(orca))
+      const withContext = (model: BoardModel): BoardModel => ({
+        ...model,
+        ...(currentBranch ? { currentBranch } : {}),
+        ...(activeWorkspaceId ? { workspaceId: activeWorkspaceId } : {})
+      })
       const mode = cacheMode(includeClosed)
       const cached = await readCache(orca, repo.repo, mode)
 
       if (input?.refresh !== true && cached && isFresh(cached, await cacheTtlMs(orca))) {
-        return { ok: true, model: withBranch({ ...cached.model, stale: false }) }
+        return { ok: true, model: withContext({ ...cached.model, stale: false }) }
       }
 
       // Any failure past this point falls back to the last good model instead of blanking it.
@@ -76,7 +90,7 @@ export default function activate(orca: OrcaWorkerApi): void {
         cached
           ? {
               ok: true,
-              model: withBranch({ ...cached.model, stale: true, lastError: staleError(error) })
+              model: withContext({ ...cached.model, stale: true, lastError: staleError(error) })
             }
           : { ok: false, error }
 
@@ -94,14 +108,16 @@ export default function activate(orca: OrcaWorkerApi): void {
       )
       if (!fetched.ok) return fallback(fetched.error)
 
-      const model = buildModel({
-        ...fetched.data,
-        repo: repo.repo,
-        includeClosed,
-        currentBranch,
-        totalIssues: fetched.totals.issues,
-        totalPrs: fetched.totals.prs
-      })
+      const model = withContext(
+        buildModel({
+          ...fetched.data,
+          repo: repo.repo,
+          includeClosed,
+          currentBranch,
+          totalIssues: fetched.totals.issues,
+          totalPrs: fetched.totals.prs
+        })
+      )
       await writeCache(orca, repo.repo, mode, { model, fetchedAt: model.fetchedAt })
       return { ok: true, model }
     } catch (error) {
@@ -165,6 +181,19 @@ export default function activate(orca: OrcaWorkerApi): void {
   orca.panels.handle('board.setRepoOverride', async (input) => {
     await orca.settings.set('repoOverride', input.repo.trim())
     return { ok: true }
+  })
+
+  orca.panels.handle('board.setDataSource', async (input) => {
+    const source: DataSource = input?.source === 'local' ? 'local' : 'github'
+    let workspaceId = input?.workspaceId?.trim() || undefined
+    if (!workspaceId) {
+      const workspace = await readWorkspace(orca)
+      if (workspace.ok) workspaceId = workspace.workspace.id
+    }
+    if (workspaceId) {
+      await orca.storage.set(dataSourceStorageKey(workspaceId), source)
+    }
+    return { ok: true, source, ...(workspaceId ? { workspaceId } : {}) }
   })
 
   orca.panels.handle('board.listRepos', async () => {
@@ -267,6 +296,37 @@ async function readDemoVariant(orca: OrcaWorkerApi): Promise<DemoVariant> {
     return isDemoVariant(value) ? value : 'default'
   } catch {
     return 'default'
+  }
+}
+
+async function loadLocalResult(
+  orca: OrcaWorkerApi,
+  workspace: { id: string; path: string; displayName: string; branch: string },
+  includeClosed: boolean
+): Promise<BoardResult> {
+  const currentBranch = workspace.branch || (await readCurrentBranch(orca))
+  const model = await readLocalBoard({
+    workspacePath: workspace.path,
+    workspaceName: workspace.displayName,
+    includeClosed,
+    currentBranch
+  })
+  return { ok: true, model: { ...model, workspaceId: workspace.id } }
+}
+
+function isDataSource(value: unknown): value is DataSource {
+  return value === 'github' || value === 'local'
+}
+
+async function readStoredDataSource(
+  orca: OrcaWorkerApi,
+  workspaceId: string
+): Promise<DataSource | null> {
+  try {
+    const value = await orca.storage.get(dataSourceStorageKey(workspaceId))
+    return isDataSource(value) ? value : null
+  } catch {
+    return null
   }
 }
 
