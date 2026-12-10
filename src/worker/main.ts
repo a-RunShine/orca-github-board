@@ -17,6 +17,7 @@ import { cacheMode, cacheTtlMs, isFresh, readCache, writeCache } from './cache.t
 import { demoModel, isDemoVariant, type DemoVariant } from './demo.ts'
 import { messageOf } from './errors.ts'
 import { fetchGitHubData } from './github.ts'
+import { createLocalWatcher } from './local-watcher.ts'
 import { hasLocalScratch, readLocalBoard } from './local.ts'
 import type { BoardError, BoardModel, BoardResult, DataSource } from './model.ts'
 import {
@@ -32,12 +33,19 @@ const POINTER_CONTENT = '{"orcaGithubBoard":1}\n'
 type OpenResult = { ok: true; path: string } | { ok: false; error: BoardError }
 
 export default function activate(orca: OrcaWorkerApi): void {
+  const localWatcher = createLocalWatcher({
+    onRefresh: () => {
+      orca.panels.post('board.refresh', {})
+    }
+  })
+
   orca.panels.handle('board.get', async (input, context) => {
     try {
       const includeClosed = input?.includeClosed === true
       const demo =
         input?.demo === true || (input?.demo === undefined && (await readDemoFlag(orca)))
       if (demo) {
+        await localWatcher.sync(null)
         // Demo mode needs no workspace, token or network: the fixture goes through
         // the same buildModel as real data so the screenshot set exercises real logic.
         const variant = await readDemoVariant(orca)
@@ -53,7 +61,11 @@ export default function activate(orca: OrcaWorkerApi): void {
       const explicitSource = isDataSource(input?.source) ? input.source : storedSource
 
       if (explicitSource === 'local') {
-        if (!workspace.ok) return workspace
+        if (!workspace.ok) {
+          await localWatcher.sync(null)
+          return workspace
+        }
+        await localWatcher.sync({ source: 'local', workspacePath: workspace.workspace.path })
         return await loadLocalResult(orca, workspace.workspace, includeClosed)
       }
 
@@ -66,10 +78,14 @@ export default function activate(orca: OrcaWorkerApi): void {
           workspace.ok &&
           (await hasLocalScratch(workspace.workspace.path))
         ) {
+          await localWatcher.sync({ source: 'local', workspacePath: workspace.workspace.path })
           return await loadLocalResult(orca, workspace.workspace, includeClosed)
         }
+        await localWatcher.sync(null)
         return repo
       }
+
+      await localWatcher.sync({ source: 'github' })
 
       const currentBranch =
         (workspace.ok ? workspace.workspace.branch : '') || (await readCurrentBranch(orca))
@@ -121,6 +137,7 @@ export default function activate(orca: OrcaWorkerApi): void {
       await writeCache(orca, repo.repo, mode, { model, fetchedAt: model.fetchedAt })
       return { ok: true, model }
     } catch (error) {
+      await localWatcher.sync(null)
       return {
         ok: false,
         error: { code: 'unknown', message: `读取看板数据失败：${messageOf(error)}` }
@@ -192,6 +209,9 @@ export default function activate(orca: OrcaWorkerApi): void {
     }
     if (workspaceId) {
       await orca.storage.set(dataSourceStorageKey(workspaceId), source)
+    }
+    if (source !== 'local') {
+      await localWatcher.sync(null)
     }
     return { ok: true, source, ...(workspaceId ? { workspaceId } : {}) }
   })
