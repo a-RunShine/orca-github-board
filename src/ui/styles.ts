@@ -312,6 +312,22 @@ export const STYLES = `
     font-weight: 600;
   }
 
+  .ghb-feature-filter {
+    max-width: 180px;
+    padding: 3px 8px;
+    border: 1px solid var(--ghb-line);
+    border-radius: 7px;
+    background: var(--ghb-surface);
+    color: ${FOREGROUND};
+    font: inherit;
+    font-size: 11px;
+    cursor: pointer;
+  }
+
+  .ghb-feature-filter[hidden] {
+    display: none;
+  }
+
   .ghb-jump-notice {
     display: flex;
     align-items: center;

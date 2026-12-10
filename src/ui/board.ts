@@ -3,6 +3,12 @@ import { dataSourceStorageKey } from '../storage-keys.ts'
 import type { BoardError, BoardModel, BoardResult, DataSource } from '../worker/model.ts'
 import { element as el } from './dom.ts'
 import { messageOf, renderErrorState } from './errors.ts'
+import {
+  ALL_FEATURES_KEY,
+  extractFeatureOptions,
+  filterBoardByFeature,
+  resolveFeatureFilter
+} from './feature-filter.ts'
 import { formatWait } from './labels.ts'
 import {
   normalizeIssueFocus,
@@ -60,6 +66,7 @@ type Elements = {
   body: HTMLElement
   sourceRoot: HTMLElement
   sourceButtons: Record<DataSource, HTMLButtonElement>
+  featureFilter: HTMLSelectElement
   viewButtons: Record<BoardView, HTMLButtonElement>
   layoutButtons: Record<BoardLayout, HTMLButtonElement>
 }
@@ -115,8 +122,13 @@ function buildShell(root: HTMLElement, surface: BoardSurface): Elements {
     { value: 'focus', text: '聚焦' },
     { value: 'order', text: '执行顺序' }
   ])
+  const featureFilter = document.createElement('select')
+  featureFilter.className = 'ghb-feature-filter'
+  featureFilter.setAttribute('aria-label', '筛选功能目录')
+  featureFilter.hidden = true
+
   const switches = el('div', 'ghb-switches')
-  switches.append(source.root, view.root, layout.root)
+  switches.append(source.root, view.root, layout.root, featureFilter)
 
   const demo = el('span', 'ghb-badge', '示例数据')
   demo.hidden = true
@@ -188,6 +200,7 @@ function buildShell(root: HTMLElement, surface: BoardSurface): Elements {
     body,
     sourceRoot: source.root,
     sourceButtons: source.buttons,
+    featureFilter,
     viewButtons: view.buttons,
     layoutButtons: layout.buttons
   }
@@ -207,6 +220,7 @@ function renderControls(
     )
   }
   elements.viewButtons.pr.hidden = source === 'local'
+  if (source !== 'local') elements.featureFilter.hidden = true
   for (const view of ['issue', 'pr'] as const) {
     elements.viewButtons[view].setAttribute(
       'aria-pressed',
@@ -289,6 +303,8 @@ function showError(elements: Elements, error: BoardError, reload: () => void): v
   }
   elements.demo.hidden = true
   elements.sourceRoot.hidden = false
+  elements.featureFilter.hidden = true
+  elements.featureFilter.replaceChildren()
   renderErrorState(elements.body, error, { reload })
 }
 
@@ -310,6 +326,7 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
   renderControls(elements, state, wide, activeSource)
 
   let current: BoardModel | null = null
+  let selectedFeature = ALL_FEATURES_KEY
   let showClosed = false
   let jumpNotice: JumpNotice | null = null
   let busy = false
@@ -342,6 +359,10 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
   })
   elements.sourceButtons.github.addEventListener('click', () => void chooseSource('github'))
   elements.sourceButtons.local.addEventListener('click', () => void chooseSource('local'))
+  elements.featureFilter.addEventListener('change', () => {
+    selectedFeature = elements.featureFilter.value || ALL_FEATURES_KEY
+    if (current) paintBody()
+  })
   elements.viewButtons.issue.addEventListener('click', () => chooseView('issue'))
   elements.viewButtons.pr.addEventListener('click', () => chooseView('pr'))
   elements.layoutButtons.tree.addEventListener('click', () => chooseLayout('tree'))
@@ -756,7 +777,7 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
 
   function paintBody(): void {
     if (!current) return
-    const model = current
+    const model = filterBoardByFeature(current, selectedFeature)
 
     paintAbort?.abort()
     paintAbort = new AbortController()
@@ -900,6 +921,9 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
     if (request.reset) {
       // Do not keep the old workspace's board (or its repo) under a new workspace.
       current = null
+      selectedFeature = ALL_FEATURES_KEY
+      elements.featureFilter.hidden = true
+      elements.featureFilter.replaceChildren()
       paintAbort?.abort()
       paintAbort = null
       showLoading(elements)
@@ -971,6 +995,8 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
     }
     const isLocal = model.source === 'local'
     activeSource = isLocal ? 'local' : 'github'
+    selectedFeature = resolveFeatureFilter(model, selectedFeature)
+    renderFeatureFilter(model)
     if (isLocal && state.view !== 'issue') {
       state = switchView(state, 'issue')
     }
@@ -985,5 +1011,23 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
     elements.demo.hidden = !model.demo
     renderPinned()
     paintBody()
+  }
+
+  function renderFeatureFilter(model: BoardModel): void {
+    const options = extractFeatureOptions(model)
+    if (options.length === 0) {
+      elements.featureFilter.hidden = true
+      elements.featureFilter.replaceChildren()
+      return
+    }
+    const nodes = options.map((opt) => {
+      const option = document.createElement('option')
+      option.value = opt.key
+      option.textContent = opt.title
+      return option
+    })
+    elements.featureFilter.replaceChildren(...nodes)
+    elements.featureFilter.value = selectedFeature
+    elements.featureFilter.hidden = false
   }
 }
