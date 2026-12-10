@@ -1,7 +1,13 @@
 import type { BoardModel, IssueNode, IssueWorkState, PrNode } from '../worker/model.ts'
 import type { BoardSurface } from './board.ts'
 import { element, round, svgElement } from './dom.ts'
-import { labelChip } from './issue-shared.ts'
+import {
+  groupTitleByIssue,
+  issueDisplayId,
+  labelChip,
+  openIssueTarget,
+  peopleText
+} from './issue-shared.ts'
 import { ISSUE_WORK_STATE_LABELS, PR_STATUS_LABELS } from './labels.ts'
 
 /**
@@ -123,6 +129,7 @@ export function renderIssueFocus(
 
   const byNumber = new Map(model.issues.map((issue) => [issue.number, issue]))
   const prByNumber = new Map(model.prs.map((pr) => [pr.number, pr]))
+  const featureByIssue = groupTitleByIssue(model)
 
   const apply = (next: IssueFocusState): void => {
     const valid =
@@ -145,10 +152,12 @@ export function renderIssueFocus(
       root.append(emptyView(options))
       return
     }
-    root.append(crumbs(state, byNumber, apply, options))
-    root.append(mainColumns(model, focused, byNumber, moveTo))
-    root.append(tailStrip(model, focused, prByNumber, options))
-    root.append(minimap(model, focused.number, moveTo))
+    root.append(crumbs(model, state, byNumber, featureByIssue, apply, options))
+    root.append(mainColumns(model, focused, byNumber, featureByIssue, moveTo))
+    if (model.source !== 'local' || model.prs.length > 0) {
+      root.append(tailStrip(model, focused, prByNumber, options))
+    }
+    root.append(minimap(model, focused.number, featureByIssue, moveTo))
   }
 
   paint()
@@ -200,8 +209,10 @@ function emptyView(options: IssueFocusOptions): HTMLElement {
 }
 
 function crumbs(
+  model: BoardModel,
   state: IssueFocusState,
   byNumber: Map<number, IssueNode>,
+  featureByIssue: Map<number, string>,
   apply: (state: IssueFocusState) => void,
   options: IssueFocusOptions
 ): HTMLElement {
@@ -219,15 +230,20 @@ function crumbs(
 
   const trail = element('nav', 'ghb-focus-trail')
   trail.setAttribute('aria-label', '焦点历史')
+  const multiGroup = model.source === 'local' && model.issueGroups.length > 1
   let first = true
   state.history.forEach((number, index) => {
-    if (!byNumber.has(number)) return
+    const issue = byNumber.get(number)
+    if (!issue) return
     if (!first) trail.append(element('span', 'ghb-crumb-sep', '›'))
     first = false
     const current = number === state.focus
-    const button = element('button', `ghb-crumb${current ? ' here' : ''}`, `#${number}`)
+    const displayId = issueDisplayId(issue)
+    const feature = multiGroup ? featureByIssue.get(number) : undefined
+    const label = feature ? `${displayId} (${feature})` : displayId
+    const button = element('button', `ghb-crumb${current ? ' here' : ''}`, label)
     button.type = 'button'
-    button.title = byNumber.get(number)?.title ?? `#${number}`
+    button.title = feature ? `[${feature}] ${displayId} ${issue.title}` : issue.title
     if (current) button.setAttribute('aria-current', 'page')
     button.addEventListener('click', () => {
       const history = state.history.slice(0, index + 1)
@@ -251,6 +267,7 @@ function mainColumns(
   model: BoardModel,
   focused: IssueNode,
   byNumber: Map<number, IssueNode>,
+  featureByIssue: Map<number, string>,
   moveTo: (number: number) => void
 ): HTMLElement {
   const grid = element('div', 'ghb-focus-main')
@@ -259,20 +276,24 @@ function mainColumns(
 
   grid.append(
     relationColumn(
+      model,
       'up',
       '上游',
       neighbourhood?.upstream ?? [],
       roles.up,
       byNumber,
+      featureByIssue,
       moveTo
     ),
-    centerColumn(focused),
+    centerColumn(model, focused, featureByIssue.get(focused.number)),
     relationColumn(
+      model,
       'down',
       '下游',
       neighbourhood?.downstream ?? [],
       roles.down,
       byNumber,
+      featureByIssue,
       moveTo
     )
   )
@@ -299,11 +320,13 @@ function relationRoles(focused: IssueNode): {
 }
 
 function relationColumn(
+  model: BoardModel,
   side: 'up' | 'down',
   title: string,
   numbers: number[],
   roles: Map<number, string[]>,
   byNumber: Map<number, IssueNode>,
+  featureByIssue: Map<number, string>,
   moveTo: (number: number) => void
 ): HTMLElement {
   const column = element('section', 'ghb-focus-col')
@@ -334,21 +357,22 @@ function relationColumn(
     for (const number of visible) {
       const issue = byNumber.get(number)
       if (!issue) continue
-      list.append(issueCard(issue, roles.get(number) ?? [], moveTo))
+      list.append(issueCard(model, issue, roles.get(number) ?? [], featureByIssue, moveTo))
     }
   }
   column.append(list)
   return column
 }
 
-/** A card click moves the focus (spec 46); GitHub stays reachable through this explicit action. */
-function openButton(url: string): HTMLButtonElement {
-  const button = element('button', 'ghb-focus-open', '在 GitHub 打开')
+/** A card click moves the focus (spec 46); GitHub or local file stays reachable through this action. */
+function openButton(issue: IssueNode): HTMLButtonElement {
+  const isLocal = Boolean(issue.localPath)
+  const button = element('button', 'ghb-focus-open', isLocal ? '打开文件' : '在 GitHub 打开')
   button.type = 'button'
-  button.title = url
+  button.title = issue.localPath || issue.url
   button.addEventListener('click', (event) => {
     event.stopPropagation()
-    void orca.shell?.openExternal(url)
+    openIssueTarget(issue)
   })
   button.addEventListener('keydown', (event) => {
     event.stopPropagation()
@@ -357,18 +381,25 @@ function openButton(url: string): HTMLButtonElement {
 }
 
 function issueCard(
+  model: BoardModel,
   issue: IssueNode,
   roles: string[],
+  featureByIssue: Map<number, string>,
   moveTo: (number: number) => void
 ): HTMLElement {
+  const displayId = issueDisplayId(issue)
+  const feature =
+    model.source === 'local' && model.issueGroups.length > 1
+      ? featureByIssue.get(issue.number)
+      : undefined
   const card = element('div', 'ghb-focus-node')
   card.dataset.issue = String(issue.number)
   card.setAttribute('role', 'button')
   card.tabIndex = 0
-  card.title = `把 #${issue.number} 移到中间`
+  card.title = `把 ${feature ? `[${feature}] ` : ''}${displayId} 移到中间`
   card.setAttribute(
     'aria-label',
-    `把 #${issue.number} ${issue.title} 移到中间，${ISSUE_WORK_STATE_LABELS[issue.workState]}`
+    `把 ${displayId} ${issue.title} 移到中间，${ISSUE_WORK_STATE_LABELS[issue.workState]}`
   )
   card.style.boxShadow = `inset 2px 0 0 ${roleColor(roles)}`
 
@@ -381,7 +412,7 @@ function issueCard(
   })
 
   const tag = element('div', 'ghb-focus-node-tag')
-  tag.append(element('span', 'ghb-focus-num', `#${issue.number}`))
+  tag.append(element('span', 'ghb-focus-num', displayId))
   if (roles.length > 0) {
     tag.append(element('span', 'ghb-crumb-sep', '·'))
     tag.append(element('span', '', roles.join(' · ')))
@@ -389,16 +420,18 @@ function issueCard(
   card.append(tag, element('div', 'ghb-focus-node-title', issue.title))
 
   const meta = element('div', 'ghb-focus-node-meta')
-  meta.append(
-    workStateBadge(issue.workState),
-    element('span', 'ghb-focus-people', peopleText(issue.assignees.map(personName))),
-    openButton(issue.url)
-  )
+  meta.append(workStateBadge(issue.workState))
+  if (model.source !== 'local' || issue.assignees.length > 0) {
+    meta.append(element('span', 'ghb-focus-people', peopleText(issue.assignees)))
+  }
+  meta.append(openButton(issue))
   card.append(meta)
   return card
 }
 
-function centerColumn(issue: IssueNode): HTMLElement {
+function centerColumn(model: BoardModel, issue: IssueNode, feature?: string): HTMLElement {
+  const isLocal = model.source === 'local'
+  const displayId = issueDisplayId(issue)
   const column = element('section', 'ghb-focus-col')
   column.dataset.side = 'center'
 
@@ -408,10 +441,13 @@ function centerColumn(issue: IssueNode): HTMLElement {
 
   const card = element('article', 'ghb-focus-card')
   card.dataset.issue = String(issue.number)
-  card.setAttribute('aria-label', `焦点 issue #${issue.number} ${issue.title}`)
+  card.setAttribute('aria-label', `焦点 issue ${displayId} ${issue.title}`)
 
   const tag = element('div', 'ghb-focus-card-tag')
-  tag.append(element('span', 'ghb-focus-num', `#${issue.number}`), element('span', '', 'Issue'))
+  tag.append(
+    element('span', 'ghb-focus-num', displayId),
+    element('span', '', isLocal && feature ? feature : 'Issue')
+  )
   const title = element('h2', 'ghb-focus-card-title', issue.title)
 
   const labels = element('div', 'ghb-focus-card-labels')
@@ -421,18 +457,22 @@ function centerColumn(issue: IssueNode): HTMLElement {
   }
 
   const meta = element('div', 'ghb-focus-card-meta')
-  meta.append(
-    workStateBadge(issue.workState),
-    element('span', 'ghb-focus-people', peopleText(issue.assignees.map(personName)))
-  )
+  meta.append(workStateBadge(issue.workState))
+  if (!isLocal || issue.assignees.length > 0) {
+    meta.append(element('span', 'ghb-focus-people', peopleText(issue.assignees)))
+  }
   const progress = issue.subIssueProgress
   if (progress && progress.total > 0) {
     meta.append(
-      element('span', 'ghb-focus-progress', `子 issue ${progress.done}/${progress.total}`)
+      element(
+        'span',
+        'ghb-focus-progress',
+        isLocal ? `验收 ${progress.done}/${progress.total}` : `子 issue ${progress.done}/${progress.total}`
+      )
     )
   }
 
-  card.append(tag, title, labels, meta, openButton(issue.url))
+  card.append(tag, title, labels, meta, openButton(issue))
   column.append(card)
   return column
 }
@@ -518,6 +558,7 @@ function prCard(pr: PrNode, onPrChip?: (number: number) => void): HTMLElement {
 function minimap(
   model: BoardModel,
   focusNumber: number,
+  featureByIssue: Map<number, string>,
   moveTo: (number: number) => void
 ): HTMLElement {
   const width = 640
@@ -559,13 +600,18 @@ function minimap(
   for (const issue of model.issues) {
     const point = positions.get(issue.number)
     if (!point) continue
+    const displayId = issueDisplayId(issue)
+    const feature =
+      model.source === 'local' && model.issueGroups.length > 1
+        ? featureByIssue.get(issue.number)
+        : undefined
     const group = svgElement('g')
     group.setAttribute('class', `ghb-mm-node${issue.number === focusNumber ? ' focus' : ''}`)
     group.setAttribute('role', 'button')
     group.setAttribute('tabindex', '0')
-    group.setAttribute('aria-label', `把 #${issue.number} ${issue.title} 移到中间`)
+    group.setAttribute('aria-label', `把 ${displayId} ${issue.title} 移到中间`)
     const title = svgElement('title')
-    title.textContent = `#${issue.number} ${issue.title}`
+    title.textContent = `${feature ? `[${feature}] ` : ''}${displayId} ${issue.title}`
     group.append(title)
 
     if (issue.number === focusNumber) {
@@ -586,7 +632,7 @@ function minimap(
     const text = svgElement('text')
     text.setAttribute('x', String(round(point.x + 7)))
     text.setAttribute('y', String(round(point.y + 2)))
-    text.textContent = String(issue.number)
+    text.textContent = displayId.startsWith('#') ? displayId.slice(1) : displayId
     group.append(text)
 
     const go = (): void => moveTo(issue.number)
@@ -619,10 +665,6 @@ function prStatusBadge(status: PrNode['status']): HTMLElement {
 function roleColor(roles: string[]): string {
   if (roles.some((role) => role.includes('阻塞'))) return RELATION_COLORS.blocks
   return RELATION_COLORS.parent
-}
-
-function peopleText(names: string[]): string {
-  return names.length > 0 ? names.join('、') : '未分配'
 }
 
 function personName(person: { login: string; name: string | null }): string {

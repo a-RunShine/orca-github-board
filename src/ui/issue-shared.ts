@@ -1,4 +1,5 @@
-import type { IssueNode } from '../worker/model.ts'
+import '../protocol.ts'
+import type { BoardModel, IssueNode } from '../worker/model.ts'
 import { element } from './dom.ts'
 
 /** Below this width the Issue layouts hide secondary row metadata. */
@@ -39,6 +40,61 @@ export function watchBodyWidth(measure: () => void, signal?: AbortSignal): void 
     signal?.addEventListener('abort', () => observer.disconnect())
   }
   run()
+}
+
+/** Calls the worker to open a workspace-relative file in the Orca editor. */
+export function openBoardFile(path: string, workspaceId?: string): void {
+  if (!path) return
+  void orca.panels?.request('board.openFile', workspaceId ? { path, workspaceId } : { path })
+}
+
+/** Opens a local issue file in Orca, or falls back to opening the GitHub URL. */
+export function openIssueTarget(issue: Pick<IssueNode, 'localPath' | 'url'>): void {
+  if (issue.localPath) {
+    openBoardFile(issue.localPath)
+    return
+  }
+  if (issue.url) {
+    void orca.shell?.openExternal(issue.url)
+  }
+}
+
+/** Display badge for an issue: `#NN` in local mode or `#N` on GitHub. */
+export function issueDisplayId(issue: Pick<IssueNode, 'number' | 'displayId'>): string {
+  return issue.displayId ?? `#${issue.number}`
+}
+
+/** Tooltip for an issue row: workspace-relative path in local mode, URL otherwise. */
+export function issueTooltip(issue: Pick<IssueNode, 'localPath' | 'url'>): string {
+  return issue.localPath || issue.url
+}
+
+/** Renders the feature directory's `spec.md` / `map.md` quick-open button when present. */
+export function groupDocButton(docPath?: string, docLabel?: string): HTMLButtonElement | null {
+  if (!docPath || !docLabel) return null
+  const button = element('button', 'ghb-group-doc-btn', `打开 ${docLabel}`)
+  button.type = 'button'
+  button.title = docPath
+  button.setAttribute('aria-label', `打开 ${docLabel}（${docPath}）`)
+  button.addEventListener('click', (event) => {
+    event.stopPropagation()
+    openBoardFile(docPath)
+  })
+  button.addEventListener('keydown', (event) => {
+    event.stopPropagation()
+  })
+  return button
+}
+
+/** Builds a map from internal issue number to its feature directory title for disambiguation. */
+export function groupTitleByIssue(model: Pick<BoardModel, 'issueGroups'>): Map<number, string> {
+  const map = new Map<number, string>()
+  for (const group of model.issueGroups) {
+    for (const number of group.issueNumbers) {
+      if (!map.has(number)) map.set(number, group.title)
+    }
+  }
+  return map
 }
 
 /** `owner/repo#N` → the issue URL in that repository. A malformed ref does nothing. */
