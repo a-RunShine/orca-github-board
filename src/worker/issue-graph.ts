@@ -121,9 +121,18 @@ export function buildIssueGraph(input: BuildIssueGraphInput): IssueGraphResult {
     }
   })
 
+  const hiddenCountsByGroup = new Map<string, number>()
+  if (!input.includeClosed) {
+    for (const issue of input.issues) {
+      if (issue.state !== 'closed' || issue.groupKey === undefined) continue
+      const key = resolveGroup(issue, index, groupsMap).key
+      hiddenCountsByGroup.set(key, (hiddenCountsByGroup.get(key) ?? 0) + 1)
+    }
+  }
+
   return {
     issues,
-    issueGroups: buildIssueGroups(visibleInputs, index, groupsMap),
+    issueGroups: buildIssueGroups(visibleInputs, index, groupsMap, hiddenCountsByGroup),
     issueWaveGroups: buildIssueWaves(waveInputs),
     edges: buildIssueEdges(input.issues, visibleNumbers),
     issueFocus: buildIssueFocus(issues),
@@ -289,7 +298,8 @@ function resolveGroup(
 function buildIssueGroups(
   visibleIssues: StandardIssueInput[],
   index: IssueIndex,
-  groupsMap: Map<string, IssueGroupMeta>
+  groupsMap: Map<string, IssueGroupMeta>,
+  hiddenCountsByGroup: Map<string, number>
 ): IssueGroup[] {
   const visible = new Set(visibleIssues.map((issue) => issue.number))
   const buckets = new Map<string, ResolvedGroup & { members: number[]; hasExplicitKey: boolean }>()
@@ -324,11 +334,13 @@ function buildIssueGroups(
         ? [bucket.root]
         : [...bucket.members].sort(ascending)
 
+    const hiddenCount = hiddenCountsByGroup.get(bucket.key) ?? 0
     return {
       key: bucket.key,
       title: bucket.title,
       kind: bucket.kind,
       issueNumbers: flatten(starts, visible, index, bucket.members),
+      ...(hiddenCount > 0 ? { hiddenCount } : {}),
       ...(bucket.docPath ? { docPath: bucket.docPath } : {}),
       ...(bucket.docLabel ? { docLabel: bucket.docLabel } : {})
     }

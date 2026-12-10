@@ -67,6 +67,7 @@ export type IssueGroup = {
   title: string
   kind: 'epic' | 'orphan'
   issueNumbers: number[]
+  hiddenCount?: number
   docPath?: string
   docLabel?: string
 }

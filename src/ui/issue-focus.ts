@@ -230,7 +230,6 @@ function crumbs(
 
   const trail = element('nav', 'ghb-focus-trail')
   trail.setAttribute('aria-label', '焦点历史')
-  const multiGroup = model.source === 'local' && model.issueGroups.length > 1
   let first = true
   state.history.forEach((number, index) => {
     const issue = byNumber.get(number)
@@ -239,7 +238,7 @@ function crumbs(
     first = false
     const current = number === state.focus
     const displayId = issueDisplayId(issue)
-    const feature = multiGroup ? featureByIssue.get(number) : undefined
+    const feature = featureLabel(model, featureByIssue, number)
     const label = feature ? `${displayId} (${feature})` : displayId
     const button = element('button', `ghb-crumb${current ? ' here' : ''}`, label)
     button.type = 'button'
@@ -365,14 +364,14 @@ function relationColumn(
 }
 
 /** A card click moves the focus (spec 46); GitHub or local file stays reachable through this action. */
-function openButton(issue: IssueNode): HTMLButtonElement {
+function openButton(issue: IssueNode, workspaceId?: string): HTMLButtonElement {
   const isLocal = Boolean(issue.localPath)
   const button = element('button', 'ghb-focus-open', isLocal ? '打开文件' : '在 GitHub 打开')
   button.type = 'button'
   button.title = issue.localPath || issue.url
   button.addEventListener('click', (event) => {
     event.stopPropagation()
-    openIssueTarget(issue)
+    openIssueTarget(issue, workspaceId)
   })
   button.addEventListener('keydown', (event) => {
     event.stopPropagation()
@@ -388,10 +387,7 @@ function issueCard(
   moveTo: (number: number) => void
 ): HTMLElement {
   const displayId = issueDisplayId(issue)
-  const feature =
-    model.source === 'local' && model.issueGroups.length > 1
-      ? featureByIssue.get(issue.number)
-      : undefined
+  const feature = featureLabel(model, featureByIssue, issue.number)
   const card = element('div', 'ghb-focus-node')
   card.dataset.issue = String(issue.number)
   card.setAttribute('role', 'button')
@@ -424,7 +420,7 @@ function issueCard(
   if (model.source !== 'local' || issue.assignees.length > 0) {
     meta.append(element('span', 'ghb-focus-people', peopleText(issue.assignees)))
   }
-  meta.append(openButton(issue))
+  meta.append(openButton(issue, model.workspaceId))
   card.append(meta)
   return card
 }
@@ -472,7 +468,7 @@ function centerColumn(model: BoardModel, issue: IssueNode, feature?: string): HT
     )
   }
 
-  card.append(tag, title, labels, meta, openButton(issue))
+  card.append(tag, title, labels, meta, openButton(issue, model.workspaceId))
   column.append(card)
   return column
 }
@@ -601,10 +597,7 @@ function minimap(
     const point = positions.get(issue.number)
     if (!point) continue
     const displayId = issueDisplayId(issue)
-    const feature =
-      model.source === 'local' && model.issueGroups.length > 1
-        ? featureByIssue.get(issue.number)
-        : undefined
+    const feature = featureLabel(model, featureByIssue, issue.number)
     const group = svgElement('g')
     group.setAttribute('class', `ghb-mm-node${issue.number === focusNumber ? ' focus' : ''}`)
     group.setAttribute('role', 'button')
@@ -660,6 +653,16 @@ function prStatusBadge(status: PrNode['status']): HTMLElement {
   const badge = element('span', 'ghb-pr-state', PR_STATUS_LABELS[status])
   badge.dataset.value = status
   return badge
+}
+
+function featureLabel(
+  model: BoardModel,
+  featureByIssue: Map<number, string>,
+  issueNumber: number
+): string | undefined {
+  return model.source === 'local' && model.issueGroups.length > 1
+    ? featureByIssue.get(issueNumber)
+    : undefined
 }
 
 function roleColor(roles: string[]): string {

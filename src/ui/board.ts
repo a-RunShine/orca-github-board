@@ -1,5 +1,5 @@
 import '../protocol.ts'
-import { dataSourceStorageKey } from '../storage-keys.ts'
+import { readStoredDataSource } from '../storage-keys.ts'
 import type { BoardError, BoardModel, BoardResult, DataSource } from '../worker/model.ts'
 import { element as el } from './dom.ts'
 import { messageOf, renderErrorState } from './errors.ts'
@@ -122,8 +122,7 @@ function buildShell(root: HTMLElement, surface: BoardSurface): Elements {
     { value: 'focus', text: '聚焦' },
     { value: 'order', text: '执行顺序' }
   ])
-  const featureFilter = document.createElement('select')
-  featureFilter.className = 'ghb-feature-filter'
+  const featureFilter = el('select', 'ghb-feature-filter')
   featureFilter.setAttribute('aria-label', '筛选功能目录')
   featureFilter.hidden = true
 
@@ -572,19 +571,10 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
 
     const previousId = currentWorkspaceId
     currentWorkspaceId = nextId
-    const nextStoredSource = nextId !== null ? await readStoredDataSource(nextId) : null
+    const nextStoredSource = nextId !== null ? await readStoredDataSource(orca.storage, nextId) : null
     if (seq !== workspaceSeq) return
     if (shouldFollowWorkspace(previousId, nextId, override, activeSource, nextStoredSource)) {
       await load({ reset: true })
-    }
-  }
-
-  async function readStoredDataSource(workspaceId: string): Promise<DataSource | null> {
-    try {
-      const value = await orca.storage.get(dataSourceStorageKey(workspaceId))
-      return value === 'github' || value === 'local' ? value : null
-    } catch {
-      return null
     }
   }
 
@@ -605,6 +595,7 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
     try {
       await orca.plugin.request('board.setDataSource', {
         source,
+        surface,
         ...(workspaceId ? { workspaceId } : {})
       })
     } catch {
@@ -946,6 +937,7 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
       result = await orca.plugin.request('board.get', {
         includeClosed: showClosed,
         refresh: request.refresh === true,
+        surface,
         ...(request.source ? { source: request.source } : {}),
         ...(workspaceId ? { workspaceId } : {})
       })
@@ -1021,9 +1013,8 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
       return
     }
     const nodes = options.map((opt) => {
-      const option = document.createElement('option')
+      const option = el('option', '', opt.title)
       option.value = opt.key
-      option.textContent = opt.title
       return option
     })
     elements.featureFilter.replaceChildren(...nodes)

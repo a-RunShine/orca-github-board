@@ -11,11 +11,12 @@ declare module 'orca' {
         demo?: boolean
         source?: DataSource
         workspaceId?: string
+        surface?: 'panel' | 'editor'
       }
       output: BoardResult
     }
     'board.setDataSource': {
-      input: { source: DataSource; workspaceId?: string }
+      input: { source: DataSource; workspaceId?: string; surface?: 'panel' | 'editor' }
       output: { ok: true; source: DataSource; workspaceId?: string }
     }
     'board.setDemo': {

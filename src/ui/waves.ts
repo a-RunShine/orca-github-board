@@ -1,17 +1,19 @@
-import type { BoardModel, IssueNode, IssueWaveGroup, Wave } from '../worker/model.ts'
+import type { BoardModel, IssueGroup, IssueNode, IssueWaveGroup, Wave } from '../worker/model.ts'
 import type { BoardSurface } from './board.ts'
 import { element } from './dom.ts'
 import {
   addRelationChip,
+  appendIssuePeople,
+  appendIssueProgress,
   epicRoot,
   groupDocButton,
   issueDisplayId,
   issueTooltip,
   labelChip,
+  localGroupEmptyText,
   NARROW_WIDTH,
   openIssueTarget,
   openReference,
-  peopleText,
   watchBodyWidth
 } from './issue-shared.ts'
 import { ISSUE_WORK_STATE_LABELS, issueEmptyText } from './labels.ts'
@@ -60,12 +62,28 @@ export function renderWaveView(model: BoardModel, options: WaveViewOptions): HTM
 
   const container = element('div', 'ghb-wave-groups')
   const groups = model.issueWaveGroups ?? []
-  for (const group of groups) {
-    const section = renderWaveGroup(group, context)
-    if (section) container.append(section)
+  if (model.source === 'local' && model.issueGroups.length > 0) {
+    const waveByKey = new Map(groups.map((group) => [group.key, group]))
+    const renderedKeys = new Set<string>()
+    for (const group of model.issueGroups) {
+      renderedKeys.add(group.key)
+      const waveGroup = waveByKey.get(group.key)
+      const section = waveGroup ? renderWaveGroup(waveGroup, context) : null
+      container.append(section ?? renderEmptyLocalWaveGroup(group, context))
+    }
+    for (const group of groups) {
+      if (renderedKeys.has(group.key)) continue
+      const section = renderWaveGroup(group, context)
+      if (section) container.append(section)
+    }
+  } else {
+    for (const group of groups) {
+      const section = renderWaveGroup(group, context)
+      if (section) container.append(section)
+    }
   }
 
-  if (model.issues.length === 0) {
+  if (model.issues.length === 0 && container.childElementCount === 0) {
     container.append(emptyState(model, options))
   } else if (container.childElementCount === 0) {
     container.append(
@@ -104,13 +122,30 @@ function renderWaveGroup(
     element('span', 'ghb-group-title', group.title),
     element('span', 'ghb-wave-summary', `${group.waves.length} 波 / ${total} 项`)
   )
-  const docButton = groupDocButton(group.docPath, group.docLabel)
+  const docButton = groupDocButton(group.docPath, group.docLabel, context.model.workspaceId)
   if (docButton) head.append(docButton)
   section.append(head)
 
   const list = element('div', 'ghb-wave-list')
   for (const wave of group.waves) list.append(renderWave(wave, context))
   section.append(list)
+  return section
+}
+
+function renderEmptyLocalWaveGroup(group: IssueGroup, context: RenderContext): HTMLElement {
+  const section = element('section', 'ghb-wave-group')
+  section.dataset.kind = group.kind
+
+  const head = element('div', 'ghb-wave-group-head')
+  head.append(
+    element('span', 'ghb-group-marker', group.kind === 'epic' ? '#' : '⌂'),
+    element('span', 'ghb-group-title', group.title),
+    element('span', 'ghb-wave-summary', '0 波 / 0 项')
+  )
+  const docButton = groupDocButton(group.docPath, group.docLabel, context.model.workspaceId)
+  if (docButton) head.append(docButton)
+  section.append(head)
+  section.append(element('div', 'ghb-group-empty', localGroupEmptyText(group.hiddenCount)))
   return section
 }
 
@@ -158,7 +193,7 @@ function renderWaveRow(
     `${displayId} ${issue.title}，${ISSUE_WORK_STATE_LABELS[issue.workState]}，第 ${wave.index} 波`
   )
 
-  const open = (): void => openIssueTarget(issue)
+  const open = (): void => openIssueTarget(issue, context.model.workspaceId)
   row.addEventListener('click', open)
   row.addEventListener('keydown', (event) => {
     if (event.key !== 'Enter' && event.key !== ' ') return
@@ -195,20 +230,9 @@ function renderWaveRow(
       )
     )
   }
-  if (context.model.source !== 'local' || issue.assignees.length > 0) {
-    row.append(element('span', 'ghb-issue-people', peopleText(issue.assignees)))
-  }
-
-  const progress = issue.subIssueProgress
-  if (context.model.source === 'local' && progress && progress.total > 0) {
-    const box = element('span', 'ghb-issue-progress')
-    const bar = element('span', 'ghb-progress-bar')
-    const fill = element('i', '')
-    fill.style.width = `${Math.round((progress.done / progress.total) * 100)}%`
-    bar.append(fill)
-    box.title = `验收完成 ${progress.done}/${progress.total}`
-    box.append(bar, element('span', '', `验收 ${progress.done}/${progress.total}`))
-    row.append(box)
+  appendIssuePeople(row, context.model, issue)
+  if (context.model.source === 'local') {
+    appendIssueProgress(row, context.model, issue)
   }
 
   if (context.options.onFocus) {

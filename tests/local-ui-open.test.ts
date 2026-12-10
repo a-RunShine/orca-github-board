@@ -474,8 +474,9 @@ test('wave view opens local issue via board.openFile, renders doc button, displa
   }) as unknown as FakeElement
 
   const docBtns = root.findByClass('ghb-group-doc-btn')
-  assert.equal(docBtns.length, 1)
+  assert.equal(docBtns.length, 2)
   assert.equal(docBtns[0].textContent, '打开 spec.md')
+  assert.equal(docBtns[1].textContent, '打开 map.md')
   docBtns[0].dispatchEvent(new FakeEvent('click'))
 
   const rows = root.findByClass('ghb-wave-row')
@@ -531,4 +532,47 @@ test('focus view adapts displayId, breadcrumbs, 打开文件 button, hides empty
   upstreamCard.dispatchEvent(new FakeEvent('click'))
   const updatedCenter = root.findByClass('ghb-focus-card')[0]
   assert.equal(updatedCenter.findByClass('ghb-focus-progress')[0].textContent, '验收 2/4')
+})
+
+test('tree, wave, and focus views forward model.workspaceId to board.openFile', () => {
+  const { panelRequests } = installUiEnv()
+  const model = { ...localModel(), workspaceId: 'ws-a' }
+
+  const treeRoot = renderIssueView(
+    model,
+    { showLines: false, pinnedIssue: null, showRail: false },
+    { hover: () => {}, focus: () => {} }
+  ) as unknown as FakeElement
+  treeRoot.findByClass('ghb-group-doc-btn')[0].dispatchEvent(new FakeEvent('click'))
+  treeRoot.findByClass('ghb-issue-row')[0].dispatchEvent(new FakeEvent('click'))
+
+  const waveRoot = renderWaveView(model, {
+    surface: 'editor',
+    showClosed: false
+  }) as unknown as FakeElement
+  waveRoot.findByClass('ghb-group-doc-btn')[0].dispatchEvent(new FakeEvent('click'))
+  waveRoot.findByClass('ghb-wave-row')[0].dispatchEvent(new FakeEvent('click'))
+
+  const focusRoot = renderIssueFocus(model, createIssueFocusState(model, 2), {
+    surface: 'editor',
+    showClosed: false
+  }) as unknown as FakeElement
+  focusRoot.findByClass('ghb-focus-open')[1].dispatchEvent(new FakeEvent('click'))
+
+  assert.deepEqual(panelRequests, [
+    { method: 'board.openFile', input: { path: '.scratch/auth/spec.md', workspaceId: 'ws-a' } },
+    {
+      method: 'board.openFile',
+      input: { path: '.scratch/auth/issues/01-login.md', workspaceId: 'ws-a' }
+    },
+    { method: 'board.openFile', input: { path: '.scratch/auth/spec.md', workspaceId: 'ws-a' } },
+    {
+      method: 'board.openFile',
+      input: { path: '.scratch/auth/issues/01-login.md', workspaceId: 'ws-a' }
+    },
+    {
+      method: 'board.openFile',
+      input: { path: '.scratch/auth/issues/02-session.md', workspaceId: 'ws-a' }
+    }
+  ])
 })

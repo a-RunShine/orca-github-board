@@ -49,9 +49,12 @@ export function openBoardFile(path: string, workspaceId?: string): void {
 }
 
 /** Opens a local issue file in Orca, or falls back to opening the GitHub URL. */
-export function openIssueTarget(issue: Pick<IssueNode, 'localPath' | 'url'>): void {
+export function openIssueTarget(
+  issue: Pick<IssueNode, 'localPath' | 'url'>,
+  workspaceId?: string
+): void {
   if (issue.localPath) {
-    openBoardFile(issue.localPath)
+    openBoardFile(issue.localPath, workspaceId)
     return
   }
   if (issue.url) {
@@ -69,8 +72,19 @@ export function issueTooltip(issue: Pick<IssueNode, 'localPath' | 'url'>): strin
   return issue.localPath || issue.url
 }
 
+/** Empty-state copy for a local feature directory with no visible issues. */
+export function localGroupEmptyText(hiddenCount?: number): string {
+  return hiddenCount && hiddenCount > 0
+    ? `该目录下有 ${hiddenCount} 个已关闭的 issue 被隐藏；打开「显示已关闭」可以查看。`
+    : '暂无本地议题'
+}
+
 /** Renders the feature directory's `spec.md` / `map.md` quick-open button when present. */
-export function groupDocButton(docPath?: string, docLabel?: string): HTMLButtonElement | null {
+export function groupDocButton(
+  docPath?: string,
+  docLabel?: string,
+  workspaceId?: string
+): HTMLButtonElement | null {
   if (!docPath || !docLabel) return null
   const button = element('button', 'ghb-group-doc-btn', `打开 ${docLabel}`)
   button.type = 'button'
@@ -78,7 +92,7 @@ export function groupDocButton(docPath?: string, docLabel?: string): HTMLButtonE
   button.setAttribute('aria-label', `打开 ${docLabel}（${docPath}）`)
   button.addEventListener('click', (event) => {
     event.stopPropagation()
-    openBoardFile(docPath)
+    openBoardFile(docPath, workspaceId)
   })
   button.addEventListener('keydown', (event) => {
     event.stopPropagation()
@@ -125,6 +139,41 @@ export function peopleText(people: IssueNode['assignees']): string {
   return people.length > 0
     ? people.map((person) => person.name ?? person.login).join('、')
     : '未分配'
+}
+
+/** Appends assignees to a row, omitting 未分配 in local mode when empty. */
+export function appendIssuePeople(
+  row: HTMLElement,
+  model: Pick<BoardModel, 'source'>,
+  issue: Pick<IssueNode, 'assignees'>
+): void {
+  if (model.source !== 'local' || issue.assignees.length > 0) {
+    row.append(element('span', 'ghb-issue-people', peopleText(issue.assignees)))
+  }
+}
+
+/** Appends sub-issue or local checklist progress bar when `subIssueProgress` is non-empty. */
+export function appendIssueProgress(
+  row: HTMLElement,
+  model: Pick<BoardModel, 'source'>,
+  issue: Pick<IssueNode, 'subIssueProgress'>
+): void {
+  const progress = issue.subIssueProgress
+  if (!progress || progress.total <= 0) return
+  const isLocal = model.source === 'local'
+  const box = element('span', 'ghb-issue-progress')
+  const bar = element('span', 'ghb-progress-bar')
+  const fill = element('i', '')
+  fill.style.width = `${Math.round((progress.done / progress.total) * 100)}%`
+  bar.append(fill)
+  box.title = isLocal
+    ? `验收完成 ${progress.done}/${progress.total}`
+    : `子 issue 完成 ${progress.done}/${progress.total}`
+  box.append(
+    bar,
+    element('span', '', isLocal ? `验收 ${progress.done}/${progress.total}` : `子 ${progress.done}/${progress.total}`)
+  )
+  row.append(box)
 }
 
 /** The epic root number stored in a group key such as `epic:18`. */

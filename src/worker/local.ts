@@ -89,14 +89,17 @@ export async function readLocalBoard(options: ReadLocalBoardOptions): Promise<Bo
       for (const blockerLocalNum of item.blockedByLocalNums) {
         const blocker = byLocalNum.get(blockerLocalNum)
         if (!blocker || blocker.number === item.number) continue
+        if (blocker.state === 'closed') {
+          closedBlockerNumbers.add(blocker.number)
+        }
+        if (!options.includeClosed && (blocker.state === 'closed' || item.state === 'closed')) {
+          continue
+        }
         if (!item.blockedBy.includes(blocker.number)) {
           item.blockedBy.push(blocker.number)
         }
         if (!blocker.blocking.includes(item.number)) {
           blocker.blocking.push(item.number)
-        }
-        if (blocker.state === 'closed') {
-          closedBlockerNumbers.add(blocker.number)
         }
       }
     }

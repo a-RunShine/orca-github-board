@@ -3,16 +3,18 @@ import type { BoardSurface } from './board.ts'
 import { element, round, svgElement, svgPath } from './dom.ts'
 import {
   addRelationChip,
+  appendIssuePeople,
+  appendIssueProgress,
   epicRoot,
   groupDocButton,
   isWidePage,
   issueDisplayId,
   issueTooltip,
   labelChip,
+  localGroupEmptyText,
   NARROW_WIDTH,
   openIssueTarget,
   openReference,
-  peopleText,
   watchBodyWidth
 } from './issue-shared.ts'
 import { ISSUE_WORK_STATE_LABELS, issueEmptyText } from './labels.ts'
@@ -147,7 +149,7 @@ export function renderIssueView(model: BoardModel, options: IssueViewOptions): H
     content.append(renderLeftovers(leftovers, byNumber, model, grouped, options, interactions))
   }
 
-  if (model.issues.length === 0) {
+  if (model.issues.length === 0 && model.issueGroups.length === 0) {
     content.append(emptyState(model, options))
   }
 
@@ -270,7 +272,7 @@ function renderGroup(
       element('span', 'ghb-group-title', group.title)
     )
     head.append(element('span', 'ghb-group-count', `${group.issueNumbers.length} 个 issue`))
-    const docButton = groupDocButton(group.docPath, group.docLabel)
+    const docButton = groupDocButton(group.docPath, group.docLabel, model.workspaceId)
     if (docButton) head.append(docButton)
   }
   section.append(head)
@@ -286,7 +288,7 @@ function renderGroup(
   if (rows.childElementCount > 0) {
     section.append(rows)
   } else if (group.issueNumbers.length === 0 && model.source === 'local') {
-    section.append(element('div', 'ghb-group-empty', '暂无本地议题'))
+    section.append(element('div', 'ghb-group-empty', localGroupEmptyText(group.hiddenCount)))
   }
   for (const number of group.issueNumbers) grouped.add(number)
   return section
@@ -350,7 +352,7 @@ function fillIssueRow(
     `${displayId} ${issue.title}，${ISSUE_WORK_STATE_LABELS[issue.workState]}`
   )
 
-  const open = (): void => openIssueTarget(issue)
+  const open = (): void => openIssueTarget(issue, model.workspaceId)
   row.addEventListener('click', open)
   row.addEventListener('keydown', (event) => {
     if (event.key !== 'Enter' && event.key !== ' ') return
@@ -399,27 +401,8 @@ function fillIssueRow(
   )
   row.append(state)
 
-  if (model.source !== 'local' || issue.assignees.length > 0) {
-    row.append(element('span', 'ghb-issue-people', peopleText(issue.assignees)))
-  }
-
-  const progress = issue.subIssueProgress
-  if (progress && progress.total > 0) {
-    const isLocal = model.source === 'local'
-    const box = element('span', 'ghb-issue-progress')
-    const bar = element('span', 'ghb-progress-bar')
-    const fill = element('i', '')
-    fill.style.width = `${Math.round((progress.done / progress.total) * 100)}%`
-    bar.append(fill)
-    box.title = isLocal
-      ? `验收完成 ${progress.done}/${progress.total}`
-      : `子 issue 完成 ${progress.done}/${progress.total}`
-    box.append(
-      bar,
-      element('span', '', isLocal ? `验收 ${progress.done}/${progress.total}` : `子 ${progress.done}/${progress.total}`)
-    )
-    row.append(box)
-  }
+  appendIssuePeople(row, model, issue)
+  appendIssueProgress(row, model, issue)
 
   const tail = element('span', 'ghb-issue-tail')
   for (const number of issue.closedByPrs) {
@@ -693,6 +676,7 @@ function createRowInteractions(
   const jump = (number: number): void => {
     const row = content.querySelector<HTMLElement>(`.ghb-issue-row[data-issue="${number}"]`)
     if (!row) {
+      if (model.source === 'local') return
       // Filtered out of this view: the chip still opens the issue on GitHub.
       void orca.shell?.openExternal(`${model.repo.url}/issues/${number}`)
       return

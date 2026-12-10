@@ -81,6 +81,7 @@ export function filterBoardByFeature(model: BoardModel, selectedKey: string): Bo
   }
 
   const openIssues = issues.filter((issue) => issue.state === 'open').length
+  const hiddenIssues = issueGroups.reduce((sum, group) => sum + (group.hiddenCount ?? 0), 0)
 
   return {
     ...model,
@@ -92,7 +93,7 @@ export function filterBoardByFeature(model: BoardModel, selectedKey: string): Bo
     counts: {
       ...model.counts,
       openIssues,
-      hiddenIssues: 0
+      hiddenIssues
     },
     empty: openIssues === 0 && issueGroups.length === 0
   }

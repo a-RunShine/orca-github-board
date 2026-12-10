@@ -28,7 +28,7 @@ export type LocalWatcherOptions = {
 }
 
 export type LocalWatcher = {
-  sync: (target: LocalWatchTarget) => Promise<void>
+  sync: (target: LocalWatchTarget, scope?: string) => Promise<void>
   dispose: () => void
 }
 
@@ -83,85 +83,113 @@ export function createLocalWatcher(
   const cancelTimeout = deps.clearTimeout ?? ((handle) => globalThis.clearTimeout(handle))
   const debounceMs = options.debounceMs ?? DEFAULT_DEBOUNCE_MS
 
-  let activeWatcher: DirectoryWatchHandle | null = null
-  let watchedPath: string | null = null
-  let pendingTimer: ReturnType<typeof setTimeout> | null = null
-  let syncSeq = 0
+  type ActiveWatch = {
+    handle: DirectoryWatchHandle
+    pendingTimer: ReturnType<typeof setTimeout> | null
+  }
+
+  const scopeTargets = new Map<string, string | null>()
+  const scopeSeqs = new Map<string, number>()
+  const activeWatches = new Map<string, ActiveWatch>()
   let disposed = false
 
-  function clearPendingTimer(): void {
-    if (pendingTimer !== null) {
-      cancelTimeout(pendingTimer)
-      pendingTimer = null
+  function clearPendingTimer(watchEntry: ActiveWatch): void {
+    if (watchEntry.pendingTimer !== null) {
+      cancelTimeout(watchEntry.pendingTimer)
+      watchEntry.pendingTimer = null
     }
   }
 
-  function stopWatching(): void {
-    clearPendingTimer()
-    if (activeWatcher !== null) {
-      try {
-        activeWatcher.close()
-      } catch {
-        // Ignore close errors if the underlying directory is already gone.
-      }
-      activeWatcher = null
+  function stopWatch(scratchPath: string): void {
+    const entry = activeWatches.get(scratchPath)
+    if (!entry) return
+    activeWatches.delete(scratchPath)
+    clearPendingTimer(entry)
+    try {
+      entry.handle.close()
+    } catch {
+      // Ignore close errors if the underlying directory is already gone.
     }
-    watchedPath = null
   }
 
-  function handleEvent(eventType: string, filename: string | null): void {
-    if (disposed || activeWatcher === null) return
+  function stopAll(): void {
+    for (const scratchPath of [...activeWatches.keys()]) {
+      stopWatch(scratchPath)
+    }
+  }
+
+  function handleEvent(
+    scratchPath: string,
+    eventType: string,
+    filename: string | null
+  ): void {
+    const entry = activeWatches.get(scratchPath)
+    if (disposed || !entry) return
     if (!isRelevantChange(eventType, filename)) return
 
-    clearPendingTimer()
-    pendingTimer = scheduleTimeout(() => {
-      pendingTimer = null
-      if (!disposed && activeWatcher !== null) {
+    clearPendingTimer(entry)
+    entry.pendingTimer = scheduleTimeout(() => {
+      entry.pendingTimer = null
+      if (!disposed && activeWatches.get(scratchPath) === entry) {
         options.onRefresh()
       }
     }, debounceMs)
   }
 
-  async function sync(target: LocalWatchTarget): Promise<void> {
-    const seq = ++syncSeq
+  function reconcileWatchers(): void {
+    const desired = new Set<string>()
+    for (const target of scopeTargets.values()) {
+      if (target) desired.add(target)
+    }
+
+    for (const scratchPath of [...activeWatches.keys()]) {
+      if (!desired.has(scratchPath)) stopWatch(scratchPath)
+    }
+
+    for (const scratchPath of desired) {
+      if (activeWatches.has(scratchPath)) continue
+      try {
+        const entry: ActiveWatch = {
+          handle: null as unknown as DirectoryWatchHandle,
+          pendingTimer: null
+        }
+        const handle = watchDir(
+          scratchPath,
+          (eventType, filename) => handleEvent(scratchPath, eventType, filename),
+          () => {
+            if (activeWatches.get(scratchPath) === entry) stopWatch(scratchPath)
+          }
+        )
+        entry.handle = handle
+        activeWatches.set(scratchPath, entry)
+      } catch {
+        stopWatch(scratchPath)
+      }
+    }
+  }
+
+  async function sync(target: LocalWatchTarget, scope = 'default'): Promise<void> {
+    const seq = (scopeSeqs.get(scope) ?? 0) + 1
+    scopeSeqs.set(scope, seq)
     if (disposed || target?.source !== 'local') {
-      stopWatching()
+      scopeTargets.set(scope, null)
+      reconcileWatchers()
       return
     }
 
     const scratchPath = join(target.workspacePath, '.scratch')
     const exists = await isDirectory(scratchPath)
-    if (seq !== syncSeq || disposed) return
+    if (seq !== scopeSeqs.get(scope) || disposed) return
 
-    if (!exists) {
-      stopWatching()
-      return
-    }
-
-    if (watchedPath === scratchPath && activeWatcher !== null) {
-      return
-    }
-
-    stopWatching()
-    try {
-      const watcher = watchDir(scratchPath, handleEvent, () => {
-        if (activeWatcher === watcher) stopWatching()
-      })
-      if (seq !== syncSeq || disposed) {
-        watcher.close()
-        return
-      }
-      activeWatcher = watcher
-      watchedPath = scratchPath
-    } catch {
-      stopWatching()
-    }
+    scopeTargets.set(scope, exists ? scratchPath : null)
+    reconcileWatchers()
   }
 
   function dispose(): void {
     disposed = true
-    syncSeq += 1
-    stopWatching()
+    scopeTargets.clear()
+    scopeSeqs.clear()
+    stopAll()
   }
 
   return { sync, dispose }

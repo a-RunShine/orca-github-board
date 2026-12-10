@@ -290,6 +290,10 @@ export const STYLES = `
     background: rgba(127, 127, 127, 0.07);
   }
 
+  .ghb-seg[hidden] {
+    display: none;
+  }
+
   .ghb-seg-btn {
     padding: 2px 9px;
     border: 0;
@@ -804,7 +808,7 @@ export const STYLES = `
   }
 
   .ghb-group-doc-btn:hover {
-    color: var(--ghb-fg);
+    color: ${FOREGROUND};
     border-color: var(--ghb-muted);
     background: rgba(127, 127, 127, 0.08);
   }
