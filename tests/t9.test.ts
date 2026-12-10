@@ -355,3 +355,10 @@ test('empty_repo is presented as an empty state, not an error', () => {
   assert.equal(described.empty, true)
   assert.equal(described.title.includes('错误'), false)
 })
+
+test('no_remote, not_github_remote, and no_workspace explain local .scratch/ mode', () => {
+  for (const code of ['no_remote', 'not_github_remote', 'no_workspace'] as const) {
+    const described = describeError(errorOf(code))
+    assert.match(described.detail, /\.scratch\//, code)
+  }
+})

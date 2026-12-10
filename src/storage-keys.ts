@@ -25,3 +25,8 @@ export const VIEW_ISSUE_RAIL_KEY = 'view.issueRail'
 
 /** The row whose relation lines stay visible while scrolling; `null` means none. */
 export const VIEW_ISSUE_PINNED_KEY = 'view.issuePinned'
+
+/** Storage key for a workspace's manually chosen data source (`github` or `local`). */
+export function dataSourceStorageKey(workspaceId: string): string {
+  return `dataSource.${workspaceId}`
+}

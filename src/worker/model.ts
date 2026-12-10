@@ -90,6 +90,8 @@ export type FocusNeighborhood = { focus: number; upstream: number[]; downstream:
 export type BoardModel = {
   /** Data source that produced this model; defaults to `'github'` when omitted. */
   source?: DataSource
+  /** The Orca workspace ID this model was resolved for, when known. */
+  workspaceId?: string
   repo: RepoRef
   fetchedAt: string
   stale: boolean
