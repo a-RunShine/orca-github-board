@@ -312,6 +312,22 @@ export const STYLES = `
     font-weight: 600;
   }
 
+  .ghb-feature-filter {
+    max-width: 180px;
+    padding: 3px 8px;
+    border: 1px solid var(--ghb-line);
+    border-radius: 7px;
+    background: var(--ghb-surface);
+    color: ${FOREGROUND};
+    font: inherit;
+    font-size: 11px;
+    cursor: pointer;
+  }
+
+  .ghb-feature-filter[hidden] {
+    display: none;
+  }
+
   .ghb-jump-notice {
     display: flex;
     align-items: center;
@@ -770,6 +786,37 @@ export const STYLES = `
   .ghb-group-count {
     flex: none;
     font-size: 10px;
+    color: var(--ghb-muted);
+  }
+
+  .ghb-group-doc-btn {
+    flex: none;
+    padding: 2px 7px;
+    border: 1px solid var(--ghb-line);
+    border-radius: 5px;
+    background: transparent;
+    color: var(--ghb-muted);
+    font: inherit;
+    font-size: 10.5px;
+    line-height: 1.4;
+    cursor: pointer;
+    transition: color 0.12s, border-color 0.12s, background 0.12s;
+  }
+
+  .ghb-group-doc-btn:hover {
+    color: var(--ghb-fg);
+    border-color: var(--ghb-muted);
+    background: rgba(127, 127, 127, 0.08);
+  }
+
+  .ghb-group-doc-btn:focus-visible {
+    outline: 2px solid var(--ghb-accent-3);
+    outline-offset: 1px;
+  }
+
+  .ghb-group-empty {
+    padding: 10px 14px;
+    font-size: 11.5px;
     color: var(--ghb-muted);
   }
 

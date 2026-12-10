@@ -4,8 +4,12 @@ import { element } from './dom.ts'
 import {
   addRelationChip,
   epicRoot,
+  groupDocButton,
+  issueDisplayId,
+  issueTooltip,
   labelChip,
   NARROW_WIDTH,
+  openIssueTarget,
   openReference,
   peopleText,
   watchBodyWidth
@@ -100,6 +104,8 @@ function renderWaveGroup(
     element('span', 'ghb-group-title', group.title),
     element('span', 'ghb-wave-summary', `${group.waves.length} 波 / ${total} 项`)
   )
+  const docButton = groupDocButton(group.docPath, group.docLabel)
+  if (docButton) head.append(docButton)
   section.append(head)
 
   const list = element('div', 'ghb-wave-list')
@@ -140,20 +146,19 @@ function renderWaveRow(
   wave: Wave,
   context: RenderContext
 ): HTMLElement {
+  const displayId = issueDisplayId(issue)
   const row = element('div', 'ghb-wave-row')
   row.dataset.issue = String(issue.number)
   row.dataset.state = issue.state
   row.setAttribute('role', 'button')
   row.tabIndex = 0
-  row.title = issue.url
+  row.title = issueTooltip(issue)
   row.setAttribute(
     'aria-label',
-    `#${issue.number} ${issue.title}，${ISSUE_WORK_STATE_LABELS[issue.workState]}，第 ${wave.index} 波`
+    `${displayId} ${issue.title}，${ISSUE_WORK_STATE_LABELS[issue.workState]}，第 ${wave.index} 波`
   )
 
-  const open = (): void => {
-    void orca.shell?.openExternal(issue.url)
-  }
+  const open = (): void => openIssueTarget(issue)
   row.addEventListener('click', open)
   row.addEventListener('keydown', (event) => {
     if (event.key !== 'Enter' && event.key !== ' ') return
@@ -161,7 +166,7 @@ function renderWaveRow(
     open()
   })
 
-  row.append(element('span', 'ghb-issue-number', `#${issue.number}`))
+  row.append(element('span', 'ghb-issue-number', displayId))
 
   const main = element('div', 'ghb-wave-main')
   const titleLine = element('div', 'ghb-issue-title-line')
@@ -190,12 +195,26 @@ function renderWaveRow(
       )
     )
   }
-  row.append(element('span', 'ghb-issue-people', peopleText(issue.assignees)))
+  if (context.model.source !== 'local' || issue.assignees.length > 0) {
+    row.append(element('span', 'ghb-issue-people', peopleText(issue.assignees)))
+  }
+
+  const progress = issue.subIssueProgress
+  if (context.model.source === 'local' && progress && progress.total > 0) {
+    const box = element('span', 'ghb-issue-progress')
+    const bar = element('span', 'ghb-progress-bar')
+    const fill = element('i', '')
+    fill.style.width = `${Math.round((progress.done / progress.total) * 100)}%`
+    bar.append(fill)
+    box.title = `验收完成 ${progress.done}/${progress.total}`
+    box.append(bar, element('span', '', `验收 ${progress.done}/${progress.total}`))
+    row.append(box)
+  }
 
   if (context.options.onFocus) {
     const focusButton = element('button', 'ghb-focus-btn', '聚焦')
     focusButton.type = 'button'
-    focusButton.title = `在聚焦布局中查看 #${issue.number}`
+    focusButton.title = `在聚焦布局中查看 ${displayId}`
     focusButton.addEventListener('click', (event) => {
       event.stopPropagation()
       context.options.onFocus?.(issue.number)
