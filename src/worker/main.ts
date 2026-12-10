@@ -16,9 +16,11 @@ import { cacheMode, cacheTtlMs, isFresh, readCache, writeCache } from './cache.t
 import { demoModel, isDemoVariant, type DemoVariant } from './demo.ts'
 import { messageOf } from './errors.ts'
 import { fetchGitHubData } from './github.ts'
+import { hasLocalScratch, readLocalBoard } from './local.ts'
 import type { BoardError, BoardModel, BoardResult } from './model.ts'
 import {
   listWorkspaceRepos,
+  readRepoOverride,
   readWorkspace,
   resolveTargetRepo
 } from './repo.ts'
@@ -42,7 +44,22 @@ export default function activate(orca: OrcaWorkerApi): void {
       }
 
       const repo = await resolveTargetRepo(orca)
-      if (!repo.ok) return repo
+      if (!repo.ok) {
+        if (repo.error.code === 'no_remote' && !(await readRepoOverride(orca))) {
+          const workspace = await readWorkspace(orca)
+          if (workspace.ok && (await hasLocalScratch(workspace.workspace.path))) {
+            const currentBranch = await readCurrentBranch(orca)
+            const model = await readLocalBoard({
+              workspacePath: workspace.workspace.path,
+              workspaceName: workspace.workspace.displayName,
+              includeClosed,
+              currentBranch
+            })
+            return { ok: true, model }
+          }
+        }
+        return repo
+      }
 
       const currentBranch = await readCurrentBranch(orca)
       const withBranch = (model: BoardModel): BoardModel =>

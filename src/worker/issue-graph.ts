@@ -304,6 +304,20 @@ function buildIssueGroups(
     bucket.members.push(issue.number)
   }
 
+  for (const [key, meta] of groupsMap) {
+    if (buckets.has(key)) continue
+    buckets.set(key, {
+      key: meta.key,
+      title: meta.title,
+      kind: meta.kind,
+      order: meta.order,
+      docPath: meta.docPath,
+      docLabel: meta.docLabel,
+      members: [],
+      hasExplicitKey: true
+    })
+  }
+
   return sortGroups([...buckets.values()]).map((bucket) => {
     const starts =
       !bucket.hasExplicitKey && bucket.kind === 'epic' && bucket.root !== undefined

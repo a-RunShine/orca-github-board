@@ -189,6 +189,40 @@ test('buildIssueGraph respects closedBlockerNumbers and totalIssues overrides', 
   assert.deepEqual(result.issueWaveGroups[0]?.waves, [{ index: 1, issueNumbers: [10] }])
 })
 
+test('buildIssueGraph preserves empty explicit groups that have no visible issues', () => {
+  const groups = new Map<string, IssueGroupMeta>([
+    [
+      'feature:empty-spec',
+      {
+        key: 'feature:empty-spec',
+        title: 'empty-spec',
+        kind: 'epic',
+        order: 0,
+        docPath: '.scratch/empty-spec/spec.md',
+        docLabel: 'spec.md'
+      }
+    ]
+  ])
+
+  const result = buildIssueGraph({
+    issues: [],
+    includeClosed: false,
+    groups
+  })
+
+  assert.deepEqual(result.issueGroups, [
+    {
+      key: 'feature:empty-spec',
+      title: 'empty-spec',
+      kind: 'epic',
+      issueNumbers: [],
+      docPath: '.scratch/empty-spec/spec.md',
+      docLabel: 'spec.md'
+    }
+  ])
+  assert.deepEqual(result.issueWaveGroups, [])
+})
+
 test('placeholderModel defaults source to github and accepts local', () => {
   const gh = placeholderModel({ owner: 'a', name: 'b', url: 'https://github.com/a/b' })
   assert.equal(gh.source, 'github')
