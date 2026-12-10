@@ -5,21 +5,25 @@ import type {
   RawPerson,
   RawPullRequest
 } from './github.ts'
+import {
+  buildIssueGraph,
+  buildIssueWaves,
+  type StandardIssueInput,
+  type WaveIssueInput
+} from './issue-graph.ts'
 import type {
   BoardModel,
   FocusNeighborhood,
-  IssueGroup,
-  IssueNode,
-  IssueWaveGroup,
   IssueWorkState,
   Person,
   PrGroup,
   PrNode,
   PrStatus,
   RelationEdge,
-  RepoRef,
-  Wave
+  RepoRef
 } from './model.ts'
+
+export { buildIssueWaves, type WaveIssueInput }
 
 export type BuildInput = RawGitHubData & {
   repo: RepoRef
@@ -31,83 +35,65 @@ export type BuildInput = RawGitHubData & {
   totalPrs?: number | null
 }
 
-/** Issue numbers pointing at each parent, in display order (subIssues first, then number). */
-type IssueIndex = {
-  repoFullName: string
+type SubIssueIndex = {
   byNumber: Map<number, RawIssue>
   children: Map<number, number[]>
-  roots: Map<number, number>
 }
 
 /**
- * Turns the raw GitHub nodes into the flat board model. Issue relations, groups and
- * issue edges are filled here; PR groups and focus neighbourhoods come later.
+ * Turns the raw GitHub nodes into the flat board model by adapting raw GitHub
+ * issues into standardized inputs for `buildIssueGraph`, then building PR groups
+ * and focus neighbourhoods.
  */
 export function buildModel(input: BuildInput): BoardModel {
   const repoFullName = `${input.repo.owner}/${input.repo.name}`
-  const index = buildIndex(input.issues, repoFullName)
+  const subIssueIndex = buildSubIssueIndex(input.issues, repoFullName)
   const openPrsByIssue = indexOpenPrs(input.prs, repoFullName)
 
-  const openIssues = input.issues.filter((issue) => issue.state === 'OPEN').length
+  const standardIssues = input.issues.map((issue) =>
+    toStandardIssue(issue, repoFullName, subIssueIndex, openPrsByIssue)
+  )
+  const closedBlockerNumbers = collectClosedBlockers(input.issues, repoFullName)
+  const issueGraph = buildIssueGraph({
+    issues: standardIssues,
+    includeClosed: input.includeClosed,
+    totalIssues: input.totalIssues,
+    closedBlockerNumbers
+  })
+
   const openPrs = input.prs.filter((pr) => pr.state === 'OPEN').length
   // GitHub's unfiltered total is authoritative; fixtures without it fall back to fetched nodes.
-  const totalIssues = input.totalIssues ?? input.issues.length
   const totalPrs = input.totalPrs ?? input.prs.length
-
-  const visibleIssues = input.includeClosed
-    ? input.issues
-    : input.issues.filter((issue) => issue.state === 'OPEN')
   const visiblePrs = input.includeClosed
     ? input.prs
     : input.prs.filter((pr) => pr.state === 'OPEN')
-
-  const issues = visibleIssues.map((issue) => toIssueNode(issue, index, openPrsByIssue))
-  const visibleNumbers = new Set(issues.map((issue) => issue.number))
   const prs = buildPrNodes(visiblePrs, repoFullName)
 
-  // Wave layering uses the same topmost-root grouping as the tree. Relation refs
-  // already carry the target's state, so a blocker that is known closed is
-  // dropped here even when the visible model no longer includes it.
-  const closedBlockers = collectClosedBlockers(input.issues, repoFullName)
-  const issueWaveGroups = buildIssueWaves(
-    issues.map((issue) => {
-      const root = resolveRoot(issue.number, index)
-      return {
-        number: issue.number,
-        state: issue.state,
-        blockedBy: issue.blockedBy.filter((number) => !closedBlockers.has(number)),
-        root,
-        epic: isParentIssue(root, index),
-        groupTitle: index.byNumber.get(root)?.title ?? `#${root}`
-      }
-    })
-  )
-
   return {
+    source: 'github',
     repo: input.repo,
     fetchedAt: input.fetchedAt ?? new Date().toISOString(),
     stale: false,
     ...(input.currentBranch ? { currentBranch: input.currentBranch } : {}),
-    issues,
+    issues: issueGraph.issues,
     prs,
-    issueGroups: buildIssueGroups(visibleIssues, index),
-    issueWaveGroups,
+    issueGroups: issueGraph.issueGroups,
+    issueWaveGroups: issueGraph.issueWaveGroups,
     prGroups: buildPrGroups(prs),
-    edges: [...buildIssueEdges(input.issues, visibleNumbers, repoFullName), ...buildPrEdges(prs)],
-    issueFocus: buildIssueFocus(issues),
+    edges: [...issueGraph.edges, ...buildPrEdges(prs)],
+    issueFocus: issueGraph.issueFocus,
     prFocus: buildPrFocus(prs),
     counts: {
-      openIssues,
+      ...issueGraph.counts,
       openPrs,
-      hiddenIssues: input.includeClosed ? 0 : Math.max(0, totalIssues - openIssues),
       hiddenPrs: input.includeClosed ? 0 : Math.max(0, totalPrs - openPrs)
     },
-    empty: openIssues === 0 && openPrs === 0,
+    empty: issueGraph.counts.openIssues === 0 && openPrs === 0,
     demo: false
   }
 }
 
-function buildIndex(issues: RawIssue[], repoFullName: string): IssueIndex {
+function buildSubIssueIndex(issues: RawIssue[], repoFullName: string): SubIssueIndex {
   const byNumber = new Map(issues.map((issue) => [issue.number, issue]))
   const listedChildren = new Map<number, number[]>()
   for (const issue of issues) {
@@ -117,7 +103,6 @@ function buildIndex(issues: RawIssue[], repoFullName: string): IssueIndex {
     listedChildren.set(issue.number, unique(listed))
   }
 
-  // Children known only through their own `parent` pointer append in number order.
   const appendedChildren = new Map<number, number[]>()
   for (const issue of issues) {
     const parent = issue.parent
@@ -137,8 +122,7 @@ function buildIndex(issues: RawIssue[], repoFullName: string): IssueIndex {
     ])
   }
 
-  const roots = new Map<number, number>()
-  return { repoFullName, byNumber, children, roots }
+  return { byNumber, children }
 }
 
 function indexOpenPrs(prs: RawPullRequest[], repoFullName: string): Map<number, RawPullRequest[]> {
@@ -155,11 +139,12 @@ function indexOpenPrs(prs: RawPullRequest[], repoFullName: string): Map<number, 
   return byIssue
 }
 
-function toIssueNode(
+function toStandardIssue(
   issue: RawIssue,
-  index: IssueIndex,
+  repoFullName: string,
+  subIssueIndex: SubIssueIndex,
   openPrsByIssue: Map<number, RawPullRequest[]>
-): IssueNode {
+): StandardIssueInput {
   const crossRepoRefs: string[] = []
   const pushCross = (ref: RawIssueRef, list: string[]): void => {
     const repo = ref.repository?.nameWithOwner
@@ -170,7 +155,7 @@ function toIssueNode(
   const sameNumbers = (nodes: RawIssueRef[] | undefined, crossList?: string[]): number[] => {
     const numbers: number[] = []
     for (const ref of nodes ?? []) {
-      if (isSameRepo(ref, index.repoFullName)) pushUnique(numbers, ref.number)
+      if (isSameRepo(ref, repoFullName)) pushUnique(numbers, ref.number)
       else {
         cross(ref)
         if (crossList && crossList !== crossRepoRefs) pushCross(ref, crossList)
@@ -182,7 +167,7 @@ function toIssueNode(
   const parent = issue.parent
   let parentNumber: number | null = null
   if (parent) {
-    if (isSameRepo(parent, index.repoFullName)) parentNumber = parent.number
+    if (isSameRepo(parent, repoFullName)) parentNumber = parent.number
     else cross(parent)
   }
   const subIssues = sameNumbers(issue.subIssues?.nodes)
@@ -193,12 +178,12 @@ function toIssueNode(
   const duplicateOf = issue.duplicateOf
   let duplicateNumber: number | null = null
   if (duplicateOf) {
-    if (isSameRepo(duplicateOf, index.repoFullName)) duplicateNumber = duplicateOf.number
+    if (isSameRepo(duplicateOf, repoFullName)) duplicateNumber = duplicateOf.number
     else cross(duplicateOf)
   }
   const relatesTo = sameNumbers(issue.relatesTo?.nodes)
   const closedByPrs = sameNumbers(issue.closedByPullRequestsReferences?.nodes)
-  const progress = subIssueProgress(issue, index)
+  const progress = subIssueProgress(issue, subIssueIndex)
 
   return {
     kind: 'issue',
@@ -225,6 +210,18 @@ function toIssueNode(
     crossRepoRefs,
     updatedAt: issue.updatedAt
   }
+}
+
+/** Same-repository issue numbers known closed, from issue nodes and relation refs. */
+function collectClosedBlockers(issues: RawIssue[], repoFullName: string): Set<number> {
+  const closed = new Set<number>()
+  for (const issue of issues) {
+    if (issue.state === 'CLOSED') closed.add(issue.number)
+    for (const ref of [...(issue.blockedBy?.nodes ?? []), ...(issue.blocking?.nodes ?? [])]) {
+      if (isSameRepo(ref, repoFullName) && ref.state === 'CLOSED') closed.add(ref.number)
+    }
+  }
+  return closed
 }
 
 function toPerson(person: RawPerson): Person {
@@ -624,7 +621,7 @@ function reviewState(decision: RawPullRequest['reviewDecision']): PrNode['review
 
 function subIssueProgress(
   issue: RawIssue,
-  index: IssueIndex
+  index: SubIssueIndex
 ): { done: number; total: number } | undefined {
   const summary = issue.subIssuesSummary
   if (summary && Number.isFinite(summary.total)) {
@@ -641,7 +638,7 @@ function subIssueProgress(
   return { done, total: descendants.length }
 }
 
-function collectDescendants(root: number, index: IssueIndex): number[] {
+function collectDescendants(root: number, index: SubIssueIndex): number[] {
   const found: number[] = []
   const seen = new Set<number>([root])
   const walk = (number: number): void => {
@@ -654,282 +651,6 @@ function collectDescendants(root: number, index: IssueIndex): number[] {
   }
   walk(root)
   return found
-}
-
-function buildIssueGroups(visibleIssues: RawIssue[], index: IssueIndex): IssueGroup[] {
-  const visible = new Set(visibleIssues.map((issue) => issue.number))
-  const members = new Map<string, number[]>()
-
-  for (const issue of visibleIssues) {
-    const root = resolveRoot(issue.number, index)
-    const key = isParentIssue(root, index) ? `epic:${root}` : 'orphan'
-    const list = members.get(key) ?? []
-    list.push(issue.number)
-    members.set(key, list)
-  }
-
-  const epicGroups: { root: number; group: IssueGroup }[] = []
-  for (const [key, numbers] of members) {
-    if (key === 'orphan') continue
-    const root = Number(key.slice('epic:'.length))
-    epicGroups.push({
-      root,
-      group: {
-        key,
-        title: index.byNumber.get(root)?.title ?? `#${root}`,
-        kind: 'epic',
-        issueNumbers: flatten([root], visible, index, numbers)
-      }
-    })
-  }
-  epicGroups.sort((left, right) => left.root - right.root)
-
-  const groups = epicGroups.map((entry) => entry.group)
-  const orphanNumbers = members.get('orphan')
-  if (orphanNumbers && orphanNumbers.length > 0) {
-    groups.push({
-      key: 'orphan',
-      title: '未归入 epic',
-      kind: 'orphan',
-      issueNumbers: flatten([...orphanNumbers].sort(ascending), visible, index, orphanNumbers)
-    })
-  }
-  return groups
-}
-
-/** One visible issue as the wave algorithm sees it: its group root and same-repo blockers. */
-export type WaveIssueInput = {
-  number: number
-  state: 'open' | 'closed'
-  /** Same-repository `blockedBy` numbers; cross-repository blockers never reach this list. */
-  blockedBy: number[]
-  /** Topmost same-repository parent, or the issue itself when it has no parent. */
-  root: number
-  /** Whether the group rooted at `root` is an epic (it has at least one visible child). */
-  epic: boolean
-  /** Title of the epic, or a placeholder for an orphan row. */
-  groupTitle: string
-}
-
-/**
- * Kahn layering over the visible issue graph. Only open issues take part in the
- * dependency edges: a closed issue neither waits nor blocks, and a same-repo
- * blocker outside the visible set counts as closed. Cycles are emptied into one
- * flagged wave so the walk always terminates. Wave indices are global; the
- * groups only filter them, so an empty wave is simply absent from a group.
- */
-export function buildIssueWaves(issues: WaveIssueInput[]): IssueWaveGroup[] {
-  // An epic root is the block heading, not a work item: it never occupies a
-  // wave. Children stay in the layering, so a blocked ticket can start wave 1.
-  const items = issues.filter((issue) => !(issue.epic && issue.number === issue.root))
-  const visible = new Map(items.map((issue) => [issue.number, issue]))
-
-  // Unsatisfied blockers of each open issue. Closed or absent blockers are satisfied.
-  const blockersOf = new Map<number, number[]>()
-  for (const issue of items) {
-    if (issue.state !== 'open') continue
-    const blockers: number[] = []
-    for (const number of issue.blockedBy) {
-      if (number === issue.number) continue
-      // Only a visible open issue can still hold this one back.
-      const target = visible.get(number)
-      if (target?.state === 'open') pushUnique(blockers, number)
-    }
-    blockersOf.set(issue.number, blockers)
-  }
-
-  const remaining = new Set(items.map((issue) => issue.number))
-  const waves: Wave[] = []
-  let index = 1
-  while (remaining.size > 0) {
-    const ready = [...remaining]
-      .filter((number) => (blockersOf.get(number) ?? []).every((blocker) => !remaining.has(blocker)))
-      .sort(ascending)
-    if (ready.length === 0) {
-      waves.push({ index, issueNumbers: [...remaining].sort(ascending), cycle: true })
-      break
-    }
-    waves.push({ index, issueNumbers: ready })
-    for (const number of ready) remaining.delete(number)
-    index += 1
-  }
-
-  // Group by the same topmost root rule as `buildIssueGroups`, then filter each
-  // global wave down to the group's members and drop the now-empty waves.
-  const groups = new Map<
-    string,
-    { root: number; epic: boolean; title: string; members: Set<number> }
-  >()
-  for (const issue of items) {
-    const key = issue.epic ? `epic:${issue.root}` : 'orphan'
-    let group = groups.get(key)
-    if (!group) {
-      group = {
-        root: issue.root,
-        epic: issue.epic,
-        title: issue.epic ? issue.groupTitle : '未归入 epic',
-        members: new Set()
-      }
-      groups.set(key, group)
-    }
-    group.members.add(issue.number)
-  }
-
-  const epicGroups = [...groups.values()]
-    .filter((group) => group.epic)
-    .sort((left, right) => left.root - right.root)
-  const orphan = groups.get('orphan')
-  const ordered = orphan ? [...epicGroups, orphan] : epicGroups
-
-  return ordered.map((group) => ({
-    key: group.epic ? `epic:${group.root}` : 'orphan',
-    title: group.title,
-    kind: group.epic ? 'epic' : 'orphan',
-    waves: waves
-      .map((wave) => ({
-        ...wave,
-        issueNumbers: wave.issueNumbers.filter((number) => group.members.has(number))
-      }))
-      .filter((wave) => wave.issueNumbers.length > 0)
-  }))
-}
-
-/** Same-repository issue numbers known closed, from issue nodes and relation refs. */
-function collectClosedBlockers(issues: RawIssue[], repoFullName: string): Set<number> {
-  const closed = new Set<number>()
-  for (const issue of issues) {
-    if (issue.state === 'CLOSED') closed.add(issue.number)
-    for (const ref of [...(issue.blockedBy?.nodes ?? []), ...(issue.blocking?.nodes ?? [])]) {
-      if (isSameRepo(ref, repoFullName) && ref.state === 'CLOSED') closed.add(ref.number)
-    }
-  }
-  return closed
-}
-
-/** A root with at least one same-repository child is an epic / parent issue. */
-function isParentIssue(number: number, index: IssueIndex): boolean {
-  return (index.children.get(number)?.length ?? 0) > 0
-}
-
-/**
- * Depth-first order: a parent before its children, children in GitHub order.
- * Hidden nodes are walked through so their visible descendants still appear.
- */
-function flatten(
-  starts: number[],
-  visible: Set<number>,
-  index: IssueIndex,
-  members: number[]
-): number[] {
-  const order: number[] = []
-  const seen = new Set<number>()
-  const walk = (number: number): void => {
-    if (seen.has(number)) return
-    seen.add(number)
-    if (visible.has(number)) order.push(number)
-    for (const child of index.children.get(number) ?? []) walk(child)
-  }
-  for (const start of starts) walk(start)
-  // Safety net for odd data (cycles, missing parents): keep every visible member once.
-  for (const number of [...members].sort(ascending)) walk(number)
-  return order
-}
-
-function resolveRoot(number: number, index: IssueIndex): number {
-  const cached = index.roots.get(number)
-  if (cached !== undefined) return cached
-
-  let current = number
-  const seen = new Set<number>([number])
-  for (;;) {
-    const issue = index.byNumber.get(current)
-    const parent = issue?.parent
-    if (!parent || !isSameRepo(parent, index.repoFullName)) break
-    if (seen.has(parent.number)) break
-    seen.add(parent.number)
-    current = parent.number
-  }
-  index.roots.set(number, current)
-  return current
-}
-
-/**
- * Focus neighbourhoods for every visible issue. Upstream is the parent plus the
- * issues blocking it; downstream is its children plus the issues it blocks; tail
- * is the pull requests that close it. Empty groups stay in the record.
- */
-function buildIssueFocus(issues: IssueNode[]): Record<string, FocusNeighborhood> {
-  const focus: Record<string, FocusNeighborhood> = {}
-  for (const issue of issues) {
-    focus[String(issue.number)] = {
-      focus: issue.number,
-      upstream: sortedNumbers([issue.parent, ...issue.blockedBy]),
-      downstream: sortedNumbers([...issue.subIssues, ...issue.blocking]),
-      tail: sortedNumbers(issue.closedByPrs)
-    }
-  }
-  return focus
-}
-
-/** Drops nulls and duplicates, then sorts ascending so the UI renders a stable list. */
-function sortedNumbers(numbers: (number | null)[]): number[] {
-  const seen = new Set<number>()
-  const result: number[] = []
-  for (const number of numbers) {
-    if (number === null || seen.has(number)) continue
-    seen.add(number)
-    result.push(number)
-  }
-  return result.sort(ascending)
-}
-
-function buildIssueEdges(
-  issues: RawIssue[],
-  visible: Set<number>,
-  repoFullName: string
-): RelationEdge[] {
-  const edges: RelationEdge[] = []
-  const seen = new Set<string>()
-
-  const add = (
-    from: number,
-    to: number,
-    kind: RelationEdge['kind'],
-    strength: RelationEdge['strength'],
-    unordered = false
-  ): void => {
-    if (from === to || !visible.has(from) || !visible.has(to)) return
-    let start = from
-    let end = to
-    if (unordered && end < start) [start, end] = [end, start]
-    const key = unordered
-      ? `${kind}:${Math.min(from, to)}:${Math.max(from, to)}`
-      : `${kind}:${from}:${to}`
-    if (seen.has(key)) return
-    seen.add(key)
-    edges.push({ from: start, to: end, kind, strength })
-  }
-
-  for (const issue of issues) {
-    const parent = issue.parent
-    if (parent && isSameRepo(parent, repoFullName)) {
-      add(parent.number, issue.number, 'parent', 'hard')
-    }
-    for (const ref of issue.blockedBy?.nodes ?? []) {
-      if (isSameRepo(ref, repoFullName)) add(ref.number, issue.number, 'blocks', 'hard')
-    }
-    for (const ref of issue.blocking?.nodes ?? []) {
-      if (isSameRepo(ref, repoFullName)) add(issue.number, ref.number, 'blocks', 'hard')
-    }
-    const duplicate = issue.duplicateOf
-    if (duplicate && isSameRepo(duplicate, repoFullName)) {
-      add(issue.number, duplicate.number, 'duplicate', 'soft')
-    }
-    for (const ref of issue.relatesTo?.nodes ?? []) {
-      if (isSameRepo(ref, repoFullName)) add(issue.number, ref.number, 'relates', 'soft', true)
-    }
-  }
-  return edges
 }
 
 function isSameRepo(ref: RawIssueRef, repoFullName: string): boolean {
