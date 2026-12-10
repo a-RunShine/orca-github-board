@@ -1,6 +1,6 @@
 import type { OrcaWorkerApi } from 'orca/worker'
 import { mkdir, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { isAbsolute, join, relative, resolve } from 'node:path'
 import '../protocol.ts'
 import {
   dataSourceStorageKey,
@@ -200,6 +200,32 @@ export default function activate(orca: OrcaWorkerApi): void {
     return { repos: await listWorkspaceRepos(orca) }
   })
 
+  orca.panels.handle('board.openFile', async (input) => {
+    const safePath = sanitizeWorkspaceRelativePath(input?.path)
+    if (!safePath) {
+      return {
+        ok: false,
+        error: { code: 'unknown', message: '无效的工作区文件路径。' }
+      }
+    }
+
+    const workspaceId = await resolveTargetWorkspaceId(orca, input?.workspaceId)
+    if (!workspaceId.ok) return workspaceId
+
+    try {
+      await orca.host.call('editor.open', {
+        workspaceId: workspaceId.id,
+        path: safePath
+      })
+      return { ok: true }
+    } catch (error) {
+      return {
+        ok: false,
+        error: { code: 'unknown', message: `打不开文件：${messageOf(error)}` }
+      }
+    }
+  })
+
   orca.commands.register('githubBoard.open', async (): Promise<OpenResult> => {
     const workspace = await readWorkspace(orca)
     if (!workspace.ok) return workspace
@@ -311,4 +337,41 @@ async function writePointerIfMissing(path: string): Promise<void> {
     if ((error as { code?: string }).code === 'EEXIST') return
     throw error
   }
+}
+
+/** Validates that a path stays strictly inside the workspace root. */
+function sanitizeWorkspaceRelativePath(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null
+  const trimmed = raw.trim()
+  if (!trimmed || trimmed.includes('\0')) return null
+  if (isAbsolute(trimmed) || trimmed.startsWith('/') || trimmed.startsWith('\\')) return null
+  if (/^[a-zA-Z]:/.test(trimmed)) return null
+
+  const sentinelRoot = resolve('/workspace-root')
+  const resolved = resolve(sentinelRoot, trimmed.replace(/\\/g, '/'))
+  const rel = relative(sentinelRoot, resolved)
+  if (!rel || rel === '.' || rel.startsWith('..') || isAbsolute(rel)) return null
+  return rel.replace(/\\/g, '/')
+}
+
+async function resolveTargetWorkspaceId(
+  orca: OrcaWorkerApi,
+  requestedId?: string
+): Promise<{ ok: true; id: string } | { ok: false; error: BoardError }> {
+  const id = typeof requestedId === 'string' ? requestedId.trim() : ''
+  if (id) {
+    try {
+      const listed = await orca.host.call('workspace.list', {})
+      const found = listed.workspaces.find((row) => row.id === id)
+      if (!found) {
+        return { ok: false, error: { code: 'no_workspace', message: '在 Orca 里找不到指定工作区。' } }
+      }
+      return { ok: true, id: found.id }
+    } catch {
+      return { ok: false, error: { code: 'no_workspace', message: '读不到工作区列表。' } }
+    }
+  }
+  const workspace = await readWorkspace(orca)
+  if (!workspace.ok) return workspace
+  return { ok: true, id: workspace.workspace.id }
 }

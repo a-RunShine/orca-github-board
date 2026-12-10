@@ -4,9 +4,13 @@ import { element, round, svgElement, svgPath } from './dom.ts'
 import {
   addRelationChip,
   epicRoot,
+  groupDocButton,
   isWidePage,
+  issueDisplayId,
+  issueTooltip,
   labelChip,
   NARROW_WIDTH,
+  openIssueTarget,
   openReference,
   peopleText,
   watchBodyWidth
@@ -258,7 +262,7 @@ function renderGroup(
 
   if (rootIssue) {
     head.classList.add('ghb-issue-row', 'ghb-group-root')
-    fillIssueRow(head, rootIssue, 0, model, options, interactions)
+    fillIssueRow(head, rootIssue, 0, model, byNumber, options, interactions)
     rowNumbers = group.issueNumbers.filter((number) => number !== rootIssue.number)
   } else {
     head.append(
@@ -266,6 +270,8 @@ function renderGroup(
       element('span', 'ghb-group-title', group.title)
     )
     head.append(element('span', 'ghb-group-count', `${group.issueNumbers.length} 个 issue`))
+    const docButton = groupDocButton(group.docPath, group.docLabel)
+    if (docButton) head.append(docButton)
   }
   section.append(head)
 
@@ -274,10 +280,14 @@ function renderGroup(
     const issue = byNumber.get(number)
     if (!issue) continue
     const row = element('div', 'ghb-issue-row')
-    fillIssueRow(row, issue, depthOf(issue, byNumber), model, options, interactions)
+    fillIssueRow(row, issue, depthOf(issue, byNumber), model, byNumber, options, interactions)
     rows.append(row)
   }
-  if (rows.childElementCount > 0) section.append(rows)
+  if (rows.childElementCount > 0) {
+    section.append(rows)
+  } else if (group.issueNumbers.length === 0 && model.source === 'local') {
+    section.append(element('div', 'ghb-group-empty', '暂无本地议题'))
+  }
   for (const number of group.issueNumbers) grouped.add(number)
   return section
 }
@@ -302,7 +312,7 @@ function renderLeftovers(
   const rows = element('div', 'ghb-issue-group-rows')
   for (const issue of issues) {
     const row = element('div', 'ghb-issue-row')
-    fillIssueRow(row, issue, depthOf(issue, byNumber), model, options, interactions)
+    fillIssueRow(row, issue, depthOf(issue, byNumber), model, byNumber, options, interactions)
     rows.append(row)
     grouped.add(issue.number)
   }
@@ -325,22 +335,22 @@ function fillIssueRow(
   issue: IssueNode,
   depth: number,
   model: BoardModel,
+  byNumber: Map<number, IssueNode>,
   options: IssueViewOptions,
   interactions: RowInteractions
 ): void {
+  const displayId = issueDisplayId(issue)
   row.dataset.issue = String(issue.number)
   row.style.setProperty('--depth', String(depth))
   row.setAttribute('role', 'button')
   row.tabIndex = 0
-  row.title = issue.url
+  row.title = issueTooltip(issue)
   row.setAttribute(
     'aria-label',
-    `#${issue.number} ${issue.title}，${ISSUE_WORK_STATE_LABELS[issue.workState]}`
+    `${displayId} ${issue.title}，${ISSUE_WORK_STATE_LABELS[issue.workState]}`
   )
 
-  const open = (): void => {
-    void orca.shell?.openExternal(issue.url)
-  }
+  const open = (): void => openIssueTarget(issue)
   row.addEventListener('click', open)
   row.addEventListener('keydown', (event) => {
     if (event.key !== 'Enter' && event.key !== ' ') return
@@ -352,7 +362,7 @@ function fillIssueRow(
   row.addEventListener('focus', () => interactions.focus(issue.number))
   row.addEventListener('blur', () => interactions.focus(null))
 
-  row.append(element('span', 'ghb-issue-number', `#${issue.number}`))
+  row.append(element('span', 'ghb-issue-number', displayId))
 
   const main = element('div', 'ghb-issue-main')
   const titleLine = element('div', 'ghb-issue-title-line')
@@ -370,7 +380,7 @@ function fillIssueRow(
   if (inlineLabels) titleLine.append(inlineLabels)
   main.append(titleLine)
 
-  const relations = relationChips(issue, interactions)
+  const relations = relationChips(issue, interactions, byNumber)
   if (relations) main.append(relations)
   // Narrow panels hide the labels beside the title; this copy gets its own
   // line under the relation chips so a long cross-repo chip cannot squeeze it.
@@ -389,17 +399,25 @@ function fillIssueRow(
   )
   row.append(state)
 
-  row.append(element('span', 'ghb-issue-people', peopleText(issue.assignees)))
+  if (model.source !== 'local' || issue.assignees.length > 0) {
+    row.append(element('span', 'ghb-issue-people', peopleText(issue.assignees)))
+  }
 
   const progress = issue.subIssueProgress
   if (progress && progress.total > 0) {
+    const isLocal = model.source === 'local'
     const box = element('span', 'ghb-issue-progress')
     const bar = element('span', 'ghb-progress-bar')
     const fill = element('i', '')
     fill.style.width = `${Math.round((progress.done / progress.total) * 100)}%`
     bar.append(fill)
-    box.title = `子 issue 完成 ${progress.done}/${progress.total}`
-    box.append(bar, element('span', '', `子 ${progress.done}/${progress.total}`))
+    box.title = isLocal
+      ? `验收完成 ${progress.done}/${progress.total}`
+      : `子 issue 完成 ${progress.done}/${progress.total}`
+    box.append(
+      bar,
+      element('span', '', isLocal ? `验收 ${progress.done}/${progress.total}` : `子 ${progress.done}/${progress.total}`)
+    )
     row.append(box)
   }
 
@@ -441,10 +459,10 @@ function fillIssueRow(
     pin.type = 'button'
     pin.dataset.pin = String(issue.number)
     pin.setAttribute('aria-pressed', pinned ? 'true' : 'false')
-    pin.setAttribute('aria-label', `钉住 #${issue.number} 的关系线`)
+    pin.setAttribute('aria-label', `钉住 ${displayId} 的关系线`)
     pin.title = pinned
-      ? `取消钉住 #${issue.number} 的关系线（Esc）`
-      : `钉住 #${issue.number} 的关系线，滚动时保留`
+      ? `取消钉住 ${displayId} 的关系线（Esc）`
+      : `钉住 ${displayId} 的关系线，滚动时保留`
     pin.addEventListener('click', (event) => {
       event.stopPropagation()
       interactions.togglePin(issue.number)
@@ -458,7 +476,7 @@ function fillIssueRow(
   if (options.onFocus) {
     const focusButton = element('button', 'ghb-focus-btn', '聚焦')
     focusButton.type = 'button'
-    focusButton.title = `在聚焦布局中查看 #${issue.number}`
+    focusButton.title = `在聚焦布局中查看 ${displayId}`
     focusButton.addEventListener('click', (event) => {
       event.stopPropagation()
       options.onFocus?.(issue.number)
@@ -476,9 +494,14 @@ function fillIssueRow(
  */
 function relationChips(
   issue: IssueNode,
-  interactions: RowInteractions
+  interactions: RowInteractions,
+  byNumber: Map<number, IssueNode>
 ): HTMLElement | null {
   const line = element('span', 'ghb-issue-rel')
+  const labelOf = (number: number): string => {
+    const target = byNumber.get(number)
+    return target ? issueDisplayId(target) : `#${number}`
+  }
 
   const chip = (
     className: string,
@@ -490,12 +513,14 @@ function relationChips(
   }
 
   for (const number of issue.blockedBy) {
-    chip('ghb-rel-in', `被 #${number} 阻塞`, `#${number} 阻塞了本行；点击跳到 #${number}`, () =>
+    const label = labelOf(number)
+    chip('ghb-rel-in', `被 ${label} 阻塞`, `${label} 阻塞了本行；点击跳到 ${label}`, () =>
       interactions.jump(number)
     )
   }
   for (const number of issue.blocking) {
-    chip('ghb-rel-out', `阻塞 #${number}`, `本行阻塞 #${number}；点击跳到 #${number}`, () =>
+    const label = labelOf(number)
+    chip('ghb-rel-out', `阻塞 ${label}`, `本行阻塞 ${label}；点击跳到 ${label}`, () =>
       interactions.jump(number)
     )
   }
@@ -517,12 +542,14 @@ function relationChips(
   }
   if (issue.duplicateOf !== null) {
     const number = issue.duplicateOf
-    chip('ghb-rel-soft', `重复 #${number}`, `与 #${number} 重复；点击跳到 #${number}`, () =>
+    const label = labelOf(number)
+    chip('ghb-rel-soft', `重复 ${label}`, `与 ${label} 重复；点击跳到 ${label}`, () =>
       interactions.jump(number)
     )
   }
   for (const number of issue.relatesTo) {
-    chip('ghb-rel-soft', `相关 #${number}`, `与 #${number} 相关；点击跳到 #${number}`, () =>
+    const label = labelOf(number)
+    chip('ghb-rel-soft', `相关 ${label}`, `与 ${label} 相关；点击跳到 ${label}`, () =>
       interactions.jump(number)
     )
   }

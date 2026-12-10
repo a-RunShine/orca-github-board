@@ -1,4 +1,4 @@
-import type { BoardResult, DataSource } from './worker/model.ts'
+import type { BoardError, BoardResult, DataSource } from './worker/model.ts'
 
 export {}
 
@@ -27,6 +27,10 @@ declare module 'orca' {
       output: {
         repos: { owner: string; name: string; path: string; displayName: string }[]
       }
+    }
+    'board.openFile': {
+      input: { path: string; workspaceId?: string }
+      output: { ok: true } | { ok: false; error: BoardError }
     }
     /**
      * Writes the UI state the board restores on mount. Used by the screenshot flow
