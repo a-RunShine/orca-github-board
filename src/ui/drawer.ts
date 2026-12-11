@@ -2,6 +2,7 @@ import { element } from './dom.ts'
 import type { BoardModel } from '../worker/model.ts'
 import type { Label } from '../worker/model.ts'
 import type { IssueDetail, PrDetail } from '../worker/detail.ts'
+import { renderPrFilesSection, type PrFilesPageResult } from './pr-files.ts'
 import { labelChip } from './issue-shared.ts'
 import { PR_STATUS_LABELS, REVIEW_STATE_LABELS } from './labels.ts'
 import { renderMarkdown } from './markdown.ts'
@@ -31,6 +32,8 @@ export type DrawerDeps = {
   fetchDetail?: (number: number, refresh: boolean) => Promise<DrawerFetchResult>
   /** Defaults to `orca.plugin.request('board.getPrDetail', …)`; injected in tests. */
   fetchPrDetail?: (number: number, refresh: boolean) => Promise<PrDrawerFetchResult>
+  /** Defaults to `orca.plugin.request('board.getPrFiles', …)`; injected in tests. */
+  fetchPrFiles?: (number: number, page: number) => Promise<PrFilesPageResult>
   /** Defaults to `orca.shell.openExternal`; injected in tests. */
   openExternal?: (url: string) => void
   /** Board model the header relations bar reads; the board wires the live model. */
@@ -138,6 +141,13 @@ export function createDetailDrawer(
       void orca.shell?.openExternal(url)
     })
   const getModel = deps.getModel ?? ((): BoardModel | null => null)
+  const fetchFiles =
+    deps.fetchPrFiles ??
+    ((number: number, page: number) =>
+      orca.plugin.request('board.getPrFiles', {
+        number,
+        page
+      }) as Promise<PrFilesPageResult>)
 
   const cache = new Map<string, IssueDetail | PrDetail>()
   const keyOf = (kind: 'issue' | 'pr', number: number): string =>
@@ -612,13 +622,24 @@ export function createDetailDrawer(
     if (detail.author) mainCol.append(paintMetaLine(`作者：${detail.author}`))
     paintBodyMarkdown(mainCol, detail.body)
 
-    // Left column reserves the changed-files area (#44 plugs the real diff here).
-    const filesBox = element('div', 'ghb-drawer-section ghb-drawer-files')
-    filesBox.append(element('h3', 'ghb-drawer-section-title', '改动文件'))
-    filesBox.append(
-      element('p', 'ghb-drawer-empty', '改动文件列表与 Diff 在后续任务中接入，这里预留展示位置。')
+    // Left column holds the changed-files Diff section (#44): file list with
+    // +additions / -deletions, unified diffs, default-collapsed oversize /
+    // binary / lockfiles, inline review comments and 「加载更多」 past 30 files.
+    mainCol.append(
+      renderPrFilesSection(
+        {
+          files: detail.files ?? [],
+          page: detail.filesPage ?? 1,
+          hasMore: detail.filesHasMore ?? false,
+          inlineComments: detail.inlineComments ?? [],
+          prUrl: detail.url
+        },
+        {
+          fetchMore: (page) => fetchFiles(detail.number, page),
+          openExternal
+        }
+      )
     )
-    mainCol.append(filesBox)
 
     // Right column stays sticky: review form placeholder (#45) above the timeline.
     const reviewBox = element('div', 'ghb-drawer-section ghb-drawer-review')
