@@ -1,7 +1,14 @@
 import '../protocol.ts'
-import type { BoardError, BoardModel, BoardResult } from '../worker/model.ts'
+import { readStoredDataSource } from '../storage-keys.ts'
+import type { BoardError, BoardModel, BoardResult, DataSource } from '../worker/model.ts'
 import { element as el } from './dom.ts'
 import { messageOf, renderErrorState } from './errors.ts'
+import {
+  ALL_FEATURES_KEY,
+  extractFeatureOptions,
+  filterBoardByFeature,
+  resolveFeatureFilter
+} from './feature-filter.ts'
 import { formatWait } from './labels.ts'
 import {
   normalizeIssueFocus,
@@ -57,12 +64,15 @@ type Elements = {
   issueRailLabel: HTMLLabelElement
   issueRail: HTMLInputElement
   body: HTMLElement
+  sourceRoot: HTMLElement
+  sourceButtons: Record<DataSource, HTMLButtonElement>
+  featureFilter: HTMLSelectElement
   viewButtons: Record<BoardView, HTMLButtonElement>
   layoutButtons: Record<BoardLayout, HTMLButtonElement>
 }
 
 /** `reset` drops the current model so a new workspace's failure shows its own state. */
-type LoadRequest = { refresh?: boolean; reset?: boolean }
+type LoadRequest = { refresh?: boolean; reset?: boolean; source?: DataSource }
 
 /** The "not in the current model" hint after a cross-view jump. */
 type JumpNotice = { kind: BoardView; number: number; url: string }
@@ -99,6 +109,10 @@ function buildShell(root: HTMLElement, surface: BoardSurface): Elements {
     el('p', 'ghb-subtitle', 'issue 与 PR 的显式关系')
   )
 
+  const source = segmented<DataSource>('数据源', [
+    { value: 'github', text: 'GitHub' },
+    { value: 'local', text: '本地 .scratch/' }
+  ])
   const view = segmented<BoardView>('视图', [
     { value: 'issue', text: 'Issue' },
     { value: 'pr', text: 'PR' }
@@ -108,8 +122,12 @@ function buildShell(root: HTMLElement, surface: BoardSurface): Elements {
     { value: 'focus', text: '聚焦' },
     { value: 'order', text: '执行顺序' }
   ])
+  const featureFilter = el('select', 'ghb-feature-filter')
+  featureFilter.setAttribute('aria-label', '筛选功能目录')
+  featureFilter.hidden = true
+
   const switches = el('div', 'ghb-switches')
-  switches.append(view.root, layout.root)
+  switches.append(source.root, view.root, layout.root, featureFilter)
 
   const demo = el('span', 'ghb-badge', '示例数据')
   demo.hidden = true
@@ -179,13 +197,29 @@ function buildShell(root: HTMLElement, surface: BoardSurface): Elements {
     issueRailLabel: railLabel,
     issueRail,
     body,
+    sourceRoot: source.root,
+    sourceButtons: source.buttons,
+    featureFilter,
     viewButtons: view.buttons,
     layoutButtons: layout.buttons
   }
 }
 
 /** `wide` decides whether the wide-only Issue tree option is offered at all. */
-function renderControls(elements: Elements, state: BoardViewState, wide: boolean): void {
+function renderControls(
+  elements: Elements,
+  state: BoardViewState,
+  wide: boolean,
+  source: DataSource
+): void {
+  for (const kind of ['github', 'local'] as const) {
+    elements.sourceButtons[kind].setAttribute(
+      'aria-pressed',
+      source === kind ? 'true' : 'false'
+    )
+  }
+  elements.viewButtons.pr.hidden = source === 'local'
+  if (source !== 'local') elements.featureFilter.hidden = true
   for (const view of ['issue', 'pr'] as const) {
     elements.viewButtons[view].setAttribute(
       'aria-pressed',
@@ -267,6 +301,9 @@ function showError(elements: Elements, error: BoardError, reload: () => void): v
     elements.repo.title = error.message
   }
   elements.demo.hidden = true
+  elements.sourceRoot.hidden = false
+  elements.featureFilter.hidden = true
+  elements.featureFilter.replaceChildren()
   renderErrorState(elements.body, error, { reload })
 }
 
@@ -284,9 +321,11 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
   // helper, so both agree on the 900px breakpoint.
   let wide = isWidePage()
   let state = emptyViewState()
-  renderControls(elements, state, wide)
+  let activeSource: DataSource = 'github'
+  renderControls(elements, state, wide, activeSource)
 
   let current: BoardModel | null = null
+  let selectedFeature = ALL_FEATURES_KEY
   let showClosed = false
   let jumpNotice: JumpNotice | null = null
   let busy = false
@@ -317,6 +356,12 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
     showClosed = elements.showClosed.checked
     void load()
   })
+  elements.sourceButtons.github.addEventListener('click', () => void chooseSource('github'))
+  elements.sourceButtons.local.addEventListener('click', () => void chooseSource('local'))
+  elements.featureFilter.addEventListener('change', () => {
+    selectedFeature = elements.featureFilter.value || ALL_FEATURES_KEY
+    if (current) paintBody()
+  })
   elements.viewButtons.issue.addEventListener('click', () => chooseView('issue'))
   elements.viewButtons.pr.addEventListener('click', () => chooseView('pr'))
   elements.layoutButtons.tree.addEventListener('click', () => chooseLayout('tree'))
@@ -325,7 +370,7 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
     const on = elements.issueLines.checked
     const previous = state.issueLines
     state = setIssueLines(state, on)
-    renderControls(elements, state, wide)
+    renderControls(elements, state, wide, activeSource)
     if (state.issueLines !== previous) {
       // Knowing the toggle changed needs no new GitHub data: only the drawn lines change.
       void saveIssueLines(orca.storage, state.issueLines).catch(() => {})
@@ -337,7 +382,7 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
     const on = elements.issueRail.checked
     const previous = state.issueRail
     state = setIssueRail(state, on)
-    renderControls(elements, state, wide)
+    renderControls(elements, state, wide, activeSource)
     if (state.issueRail !== previous) {
       // The rail only draws what the model already has; no new GitHub request.
       void saveIssueRail(orca.storage, state.issueRail).catch(() => {})
@@ -358,7 +403,7 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
         const next = isWidePage()
         if (next === wide) return
         wide = next
-        renderControls(elements, state, wide)
+        renderControls(elements, state, wide, activeSource)
       }
       if (typeof requestAnimationFrame === 'function') requestAnimationFrame(fire)
       else queueMicrotask(fire)
@@ -440,7 +485,7 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
     } catch {
       state = emptyViewState()
     }
-    renderControls(elements, state, wide)
+    renderControls(elements, state, wide, activeSource)
 
     startTimer()
     await load({ refresh: true })
@@ -464,9 +509,9 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
     }
   }
 
-  /** Shows the pin marker and its way back to following the workspace (panel only). */
+  /** Shows the pin marker and its way back to following the workspace (panel GitHub mode only). */
   function renderPinned(): void {
-    const pinned = followsWorkspace && overrideRepo !== ''
+    const pinned = activeSource !== 'local' && followsWorkspace && overrideRepo !== ''
     elements.pinned.hidden = !pinned
     elements.follow.hidden = !pinned
   }
@@ -526,9 +571,37 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
 
     const previousId = currentWorkspaceId
     currentWorkspaceId = nextId
-    if (shouldFollowWorkspace(previousId, nextId, override)) {
+    const nextStoredSource = nextId !== null ? await readStoredDataSource(orca.storage, nextId) : null
+    if (seq !== workspaceSeq) return
+    if (shouldFollowWorkspace(previousId, nextId, override, activeSource, nextStoredSource)) {
       await load({ reset: true })
     }
+  }
+
+  function targetWorkspaceId(): string | undefined {
+    const id = followsWorkspace ? currentWorkspaceId : (boundWorkspaceId ?? currentWorkspaceId)
+    return id ?? undefined
+  }
+
+  async function chooseSource(source: DataSource): Promise<void> {
+    if (current?.demo) return
+    const workspaceId = targetWorkspaceId()
+    activeSource = source
+    if (source === 'local' && state.view !== 'issue') {
+      state = switchView(state, 'issue')
+    }
+    renderPinned()
+    renderControls(elements, state, wide, activeSource)
+    try {
+      await orca.plugin.request('board.setDataSource', {
+        source,
+        surface: options.surface,
+        ...(workspaceId ? { workspaceId } : {})
+      })
+    } catch {
+      // Best-effort persistence; passing `source` below still applies immediately.
+    }
+    await load({ reset: true, refresh: true, source })
   }
 
   /** The editor stays on the workspace it opened in, even when the board auto-refreshes. */
@@ -580,7 +653,7 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
   function chooseView(view: BoardView): void {
     const changed = state.view !== view
     state = switchView(state, view)
-    renderControls(elements, state, wide)
+    renderControls(elements, state, wide, activeSource)
     if (changed) persistActiveView()
     if (current) paintBody()
   }
@@ -588,7 +661,7 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
   function chooseLayout(layout: BoardLayout): void {
     const previous = state.layouts[state.view]
     state = switchLayout(state, layout)
-    renderControls(elements, state, wide)
+    renderControls(elements, state, wide, activeSource)
     if (state.layouts[state.view] !== previous) persistLayout()
     if (current) paintBody()
   }
@@ -660,7 +733,7 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
     jumpNotice = null
     const previousView = state.view
     state = outcome.state
-    renderControls(elements, state, wide)
+    renderControls(elements, state, wide, activeSource)
     if (state.view !== previousView) persistActiveView()
     persistLayout()
     paintBody()
@@ -695,23 +768,44 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
 
   function paintBody(): void {
     if (!current) return
-    const model = current
+    const model = filterBoardByFeature(current, selectedFeature)
 
     paintAbort?.abort()
     paintAbort = new AbortController()
     const signal = paintAbort.signal
 
+    const isLocal = model.source === 'local'
+    if (isLocal && state.view !== 'issue') {
+      state = switchView(state, 'issue')
+    }
     state = { ...state, issueFocus: normalizeIssueFocus(model, state.issueFocus) }
-    renderControls(elements, state, wide)
+    renderControls(elements, state, wide, activeSource)
 
     const children: HTMLElement[] = []
     if (model.stale) children.push(staleBanner(model, retry))
     if (jumpNotice) children.push(renderJumpNotice())
+    if (isLocal && model.empty && model.issues.length === 0) {
+      const box = el('div', 'ghb-placeholder')
+      box.append(
+        el('div', 'ghb-mark', '#'),
+        el('h2', 'ghb-empty-title', '当前工作区还没有 .scratch/ 本地议题'),
+        el(
+          'p',
+          'ghb-empty-text',
+          '在工作区下创建 .scratch/<功能>/issues/ 目录并放入 Markdown 议题文件，即可在这里查看。'
+        )
+      )
+      children.push(box)
+      elements.body.replaceChildren(...children)
+      return
+    }
     children.push(
       el(
         'p',
         'ghb-counts',
-        `开放 issue ${model.counts.openIssues} · 开放 PR ${model.counts.openPrs} · 刷新于 ${formatTime(model.fetchedAt)}`
+        isLocal
+          ? `开放 issue ${model.counts.openIssues} · 刷新于 ${formatTime(model.fetchedAt)}`
+          : `开放 issue ${model.counts.openIssues} · 开放 PR ${model.counts.openPrs} · 刷新于 ${formatTime(model.fetchedAt)}`
       )
     )
     children.push(
@@ -728,7 +822,7 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
     state = focusItem(state, model, { kind: 'issue', number })
     state = switchLayout(state, 'focus')
     persistLayout()
-    renderControls(elements, state, wide)
+    renderControls(elements, state, wide, activeSource)
     paintBody()
   }
 
@@ -790,7 +884,7 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
         state = switchLayout(state, prState.layout)
         persistLayout()
       }
-      renderControls(elements, state, wide)
+      renderControls(elements, state, wide, activeSource)
       paintBody()
     }
 
@@ -818,6 +912,9 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
     if (request.reset) {
       // Do not keep the old workspace's board (or its repo) under a new workspace.
       current = null
+      selectedFeature = ALL_FEATURES_KEY
+      elements.featureFilter.hidden = true
+      elements.featureFilter.replaceChildren()
       paintAbort?.abort()
       paintAbort = null
       showLoading(elements)
@@ -834,11 +931,15 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
   }
 
   async function loadNow(request: LoadRequest): Promise<void> {
+    const workspaceId = !followsWorkspace ? (boundWorkspaceId ?? undefined) : undefined
     let result: BoardResult
     try {
       result = await orca.plugin.request('board.get', {
         includeClosed: showClosed,
-        refresh: request.refresh === true
+        refresh: request.refresh === true,
+        surface: options.surface,
+        ...(request.source ? { source: request.source } : {}),
+        ...(workspaceId ? { workspaceId } : {})
       })
     } catch (error) {
       const failure: BoardError = {
@@ -851,6 +952,9 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
       } else {
         paintAbort?.abort()
         paintAbort = null
+        activeSource = 'github'
+        renderPinned()
+        renderControls(elements, state, wide, activeSource)
         showError(elements, failure, retry)
       }
       return
@@ -867,14 +971,54 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
     } else {
       paintAbort?.abort()
       paintAbort = null
+      activeSource = 'github'
+      renderPinned()
+      renderControls(elements, state, wide, activeSource)
       showError(elements, result.error, retry)
     }
   }
 
   function showModel(model: BoardModel): void {
-    elements.repo.textContent = `${model.repo.owner}/${model.repo.name}`
-    elements.repo.title = model.repo.url
+    if (model.workspaceId) {
+      if (currentWorkspaceId === null) currentWorkspaceId = model.workspaceId
+      if (!followsWorkspace && boundWorkspaceId === null) {
+        boundWorkspaceId = model.workspaceId
+      }
+    }
+    const isLocal = model.source === 'local'
+    activeSource = isLocal ? 'local' : 'github'
+    selectedFeature = resolveFeatureFilter(model, selectedFeature)
+    renderFeatureFilter(model)
+    if (isLocal && state.view !== 'issue') {
+      state = switchView(state, 'issue')
+    }
+    if (isLocal) {
+      elements.repo.textContent = `${model.repo.name} · 本地 .scratch/`
+      elements.repo.title = `${model.repo.name}（本地 .scratch/）`
+    } else {
+      elements.repo.textContent = `${model.repo.owner}/${model.repo.name}`
+      elements.repo.title = model.repo.url
+    }
+    elements.sourceRoot.hidden = model.demo
     elements.demo.hidden = !model.demo
+    renderPinned()
     paintBody()
+  }
+
+  function renderFeatureFilter(model: BoardModel): void {
+    const options = extractFeatureOptions(model)
+    if (options.length === 0) {
+      elements.featureFilter.hidden = true
+      elements.featureFilter.replaceChildren()
+      return
+    }
+    const nodes = options.map((opt) => {
+      const option = el('option', '', opt.title)
+      option.value = opt.key
+      return option
+    })
+    elements.featureFilter.replaceChildren(...nodes)
+    elements.featureFilter.value = selectedFeature
+    elements.featureFilter.hidden = false
   }
 }

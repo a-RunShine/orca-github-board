@@ -1,4 +1,5 @@
-import type { IssueNode } from '../worker/model.ts'
+import '../protocol.ts'
+import type { BoardModel, IssueNode } from '../worker/model.ts'
 import { element } from './dom.ts'
 
 /** Below this width the Issue layouts hide secondary row metadata. */
@@ -41,6 +42,75 @@ export function watchBodyWidth(measure: () => void, signal?: AbortSignal): void 
   run()
 }
 
+/** Calls the worker to open a workspace-relative file in the Orca editor. */
+export function openBoardFile(path: string, workspaceId?: string): void {
+  if (!path) return
+  void orca.panels?.request('board.openFile', workspaceId ? { path, workspaceId } : { path })
+}
+
+/** Opens a local issue file in Orca, or falls back to opening the GitHub URL. */
+export function openIssueTarget(
+  issue: Pick<IssueNode, 'localPath' | 'url'>,
+  workspaceId?: string
+): void {
+  if (issue.localPath) {
+    openBoardFile(issue.localPath, workspaceId)
+    return
+  }
+  if (issue.url) {
+    void orca.shell?.openExternal(issue.url)
+  }
+}
+
+/** Display badge for an issue: `#NN` in local mode or `#N` on GitHub. */
+export function issueDisplayId(issue: Pick<IssueNode, 'number' | 'displayId'>): string {
+  return issue.displayId ?? `#${issue.number}`
+}
+
+/** Tooltip for an issue row: workspace-relative path in local mode, URL otherwise. */
+export function issueTooltip(issue: Pick<IssueNode, 'localPath' | 'url'>): string {
+  return issue.localPath || issue.url
+}
+
+/** Empty-state copy for a local feature directory with no visible issues. */
+export function localGroupEmptyText(hiddenCount?: number): string {
+  return hiddenCount && hiddenCount > 0
+    ? `该目录下有 ${hiddenCount} 个已关闭的 issue 被隐藏；打开「显示已关闭」可以查看。`
+    : '暂无本地议题'
+}
+
+/** Renders the feature directory's `spec.md` / `map.md` quick-open button when present. */
+export function groupDocButton(
+  docPath?: string,
+  docLabel?: string,
+  workspaceId?: string
+): HTMLButtonElement | null {
+  if (!docPath || !docLabel) return null
+  const button = element('button', 'ghb-group-doc-btn', `打开 ${docLabel}`)
+  button.type = 'button'
+  button.title = docPath
+  button.setAttribute('aria-label', `打开 ${docLabel}（${docPath}）`)
+  button.addEventListener('click', (event) => {
+    event.stopPropagation()
+    openBoardFile(docPath, workspaceId)
+  })
+  button.addEventListener('keydown', (event) => {
+    event.stopPropagation()
+  })
+  return button
+}
+
+/** Builds a map from internal issue number to its feature directory title for disambiguation. */
+export function groupTitleByIssue(model: Pick<BoardModel, 'issueGroups'>): Map<number, string> {
+  const map = new Map<number, string>()
+  for (const group of model.issueGroups) {
+    for (const number of group.issueNumbers) {
+      if (!map.has(number)) map.set(number, group.title)
+    }
+  }
+  return map
+}
+
 /** `owner/repo#N` → the issue URL in that repository. A malformed ref does nothing. */
 export function openReference(reference: string): void {
   const hash = reference.lastIndexOf('#')
@@ -69,6 +139,41 @@ export function peopleText(people: IssueNode['assignees']): string {
   return people.length > 0
     ? people.map((person) => person.name ?? person.login).join('、')
     : '未分配'
+}
+
+/** Appends assignees to a row, omitting 未分配 in local mode when empty. */
+export function appendIssuePeople(
+  row: HTMLElement,
+  model: Pick<BoardModel, 'source'>,
+  issue: Pick<IssueNode, 'assignees'>
+): void {
+  if (model.source !== 'local' || issue.assignees.length > 0) {
+    row.append(element('span', 'ghb-issue-people', peopleText(issue.assignees)))
+  }
+}
+
+/** Appends sub-issue or local checklist progress bar when `subIssueProgress` is non-empty. */
+export function appendIssueProgress(
+  row: HTMLElement,
+  model: Pick<BoardModel, 'source'>,
+  issue: Pick<IssueNode, 'subIssueProgress'>
+): void {
+  const progress = issue.subIssueProgress
+  if (!progress || progress.total <= 0) return
+  const isLocal = model.source === 'local'
+  const box = element('span', 'ghb-issue-progress')
+  const bar = element('span', 'ghb-progress-bar')
+  const fill = element('i', '')
+  fill.style.width = `${Math.round((progress.done / progress.total) * 100)}%`
+  bar.append(fill)
+  box.title = isLocal
+    ? `验收完成 ${progress.done}/${progress.total}`
+    : `子 issue 完成 ${progress.done}/${progress.total}`
+  box.append(
+    bar,
+    element('span', '', isLocal ? `验收 ${progress.done}/${progress.total}` : `子 ${progress.done}/${progress.total}`)
+  )
+  row.append(box)
 }
 
 /** The epic root number stored in a group key such as `epic:18`. */

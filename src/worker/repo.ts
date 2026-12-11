@@ -43,15 +43,20 @@ function failure(code: BoardError['code'], message: string): { ok: false; error:
   return { ok: false, error: { code, message } }
 }
 
-/** The focused workspace, with the on-disk path the pointer file and git remote live under. */
-export async function readWorkspace(orca: OrcaWorkerApi): Promise<WorkspaceResult> {
-  let context: WorkspaceContext
+/** The focused workspace (or a specified workspace ID), with its on-disk path. */
+export async function readWorkspace(
+  orca: OrcaWorkerApi,
+  targetWorkspaceId?: string
+): Promise<WorkspaceResult> {
+  const requestedId = targetWorkspaceId?.trim() || undefined
+  let context: WorkspaceContext = null
   try {
     context = await orca.host.call('workspace.readContext', {})
   } catch {
-    return failure('no_workspace', '读不到当前工作区。')
+    if (!requestedId) return failure('no_workspace', '读不到当前工作区。')
   }
-  if (!context?.workspaceId) {
+  const workspaceId = requestedId ?? context?.workspaceId
+  if (!workspaceId) {
     return failure('no_workspace', '当前没有打开的工作区。')
   }
 
@@ -61,18 +66,23 @@ export async function readWorkspace(orca: OrcaWorkerApi): Promise<WorkspaceResul
   } catch {
     return failure('no_workspace', '读不到工作区列表。')
   }
-  const workspace = listed.workspaces.find((row) => row.id === context.workspaceId)
+  const workspace = listed.workspaces.find((row) => row.id === workspaceId)
   if (!workspace) {
     return failure('no_workspace', '在 Orca 里找不到当前工作区。')
   }
+
+  const contextBranch =
+    context?.workspaceId === workspaceId ? context.branch : ''
+  const contextName =
+    context?.workspaceId === workspaceId ? context.displayName : ''
 
   return {
     ok: true,
     workspace: {
       id: workspace.id,
       path: workspace.path,
-      displayName: workspace.name || context.displayName,
-      branch: workspace.branch ?? context.branch
+      displayName: workspace.name || contextName,
+      branch: workspace.branch ?? contextBranch
     }
   }
 }
@@ -91,12 +101,15 @@ async function overrideRepo(orca: OrcaWorkerApi): Promise<RepoResult | null> {
   return { ok: true, repo }
 }
 
-/** Settings override first, then the focused workspace's own git remote. */
-export async function resolveTargetRepo(orca: OrcaWorkerApi): Promise<RepoResult> {
+/** Settings override first, then the target workspace's own git remote. */
+export async function resolveTargetRepo(
+  orca: OrcaWorkerApi,
+  targetWorkspaceId?: string
+): Promise<RepoResult> {
   const override = await overrideRepo(orca)
   if (override) return override
 
-  const workspace = await readWorkspace(orca)
+  const workspace = await readWorkspace(orca, targetWorkspaceId)
   if (!workspace.ok) return workspace
   return resolveRepoFromRemote(workspace.workspace.path)
 }

@@ -1,8 +1,11 @@
 import type { OrcaWorkerApi } from 'orca/worker'
 import { mkdir, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { isAbsolute, join, relative, resolve } from 'node:path'
 import '../protocol.ts'
 import {
+  dataSourceStorageKey,
+  isDataSource,
+  readStoredDataSource,
   VIEW_ACTIVE_KEY,
   VIEW_FOCUS_KEYS,
   VIEW_ISSUE_LINES_KEY,
@@ -16,9 +19,12 @@ import { cacheMode, cacheTtlMs, isFresh, readCache, writeCache } from './cache.t
 import { demoModel, isDemoVariant, type DemoVariant } from './demo.ts'
 import { messageOf } from './errors.ts'
 import { fetchGitHubData } from './github.ts'
-import type { BoardError, BoardModel, BoardResult } from './model.ts'
+import { createLocalWatcher } from './local-watcher.ts'
+import { hasLocalScratch, readLocalBoard } from './local.ts'
+import type { BoardError, BoardModel, BoardResult, DataSource } from './model.ts'
 import {
   listWorkspaceRepos,
+  readRepoOverride,
   readWorkspace,
   resolveTargetRepo
 } from './repo.ts'
@@ -29,29 +35,80 @@ const POINTER_CONTENT = '{"orcaGithubBoard":1}\n'
 type OpenResult = { ok: true; path: string } | { ok: false; error: BoardError }
 
 export default function activate(orca: OrcaWorkerApi): void {
+  const localWatcher = createLocalWatcher({
+    onRefresh: () => {
+      orca.panels.post('board.refresh', {})
+    }
+  })
+
   orca.panels.handle('board.get', async (input, context) => {
+    const requestedWorkspaceId = input?.workspaceId?.trim() || undefined
+    let scope = watchScope(input?.surface, requestedWorkspaceId)
     try {
       const includeClosed = input?.includeClosed === true
       const demo =
         input?.demo === true || (input?.demo === undefined && (await readDemoFlag(orca)))
       if (demo) {
+        await localWatcher.sync(null, scope)
         // Demo mode needs no workspace, token or network: the fixture goes through
         // the same buildModel as real data so the screenshot set exercises real logic.
         const variant = await readDemoVariant(orca)
         return { ok: true, model: demoModel({ includeClosed, variant }) }
       }
 
-      const repo = await resolveTargetRepo(orca)
-      if (!repo.ok) return repo
+      const workspace = await readWorkspace(orca, requestedWorkspaceId)
+      const activeWorkspaceId = workspace.ok ? workspace.workspace.id : requestedWorkspaceId
+      scope = watchScope(input?.surface, activeWorkspaceId)
+      const storedSource = activeWorkspaceId
+        ? await readStoredDataSource(orca.storage, activeWorkspaceId)
+        : null
+      const explicitSource = isDataSource(input?.source) ? input.source : storedSource
 
-      const currentBranch = await readCurrentBranch(orca)
-      const withBranch = (model: BoardModel): BoardModel =>
-        currentBranch ? { ...model, currentBranch } : model
+      if (explicitSource === 'local') {
+        if (!workspace.ok) {
+          await localWatcher.sync(null, scope)
+          return workspace
+        }
+        await localWatcher.sync(
+          { source: 'local', workspacePath: workspace.workspace.path },
+          scope
+        )
+        return await loadLocalResult(orca, workspace.workspace, includeClosed)
+      }
+
+      const repo = await resolveTargetRepo(orca, requestedWorkspaceId)
+      if (!repo.ok) {
+        if (
+          explicitSource === null &&
+          repo.error.code === 'no_remote' &&
+          !(await readRepoOverride(orca)) &&
+          workspace.ok &&
+          (await hasLocalScratch(workspace.workspace.path))
+        ) {
+          await localWatcher.sync(
+            { source: 'local', workspacePath: workspace.workspace.path },
+            scope
+          )
+          return await loadLocalResult(orca, workspace.workspace, includeClosed)
+        }
+        await localWatcher.sync(null, scope)
+        return repo
+      }
+
+      await localWatcher.sync({ source: 'github' }, scope)
+
+      const currentBranch =
+        (workspace.ok ? workspace.workspace.branch : '') || (await readCurrentBranch(orca))
+      const withContext = (model: BoardModel): BoardModel => ({
+        ...model,
+        ...(currentBranch ? { currentBranch } : {}),
+        ...(activeWorkspaceId ? { workspaceId: activeWorkspaceId } : {})
+      })
       const mode = cacheMode(includeClosed)
       const cached = await readCache(orca, repo.repo, mode)
 
       if (input?.refresh !== true && cached && isFresh(cached, await cacheTtlMs(orca))) {
-        return { ok: true, model: withBranch({ ...cached.model, stale: false }) }
+        return { ok: true, model: withContext({ ...cached.model, stale: false }) }
       }
 
       // Any failure past this point falls back to the last good model instead of blanking it.
@@ -59,7 +116,7 @@ export default function activate(orca: OrcaWorkerApi): void {
         cached
           ? {
               ok: true,
-              model: withBranch({ ...cached.model, stale: true, lastError: staleError(error) })
+              model: withContext({ ...cached.model, stale: true, lastError: staleError(error) })
             }
           : { ok: false, error }
 
@@ -77,17 +134,20 @@ export default function activate(orca: OrcaWorkerApi): void {
       )
       if (!fetched.ok) return fallback(fetched.error)
 
-      const model = buildModel({
-        ...fetched.data,
-        repo: repo.repo,
-        includeClosed,
-        currentBranch,
-        totalIssues: fetched.totals.issues,
-        totalPrs: fetched.totals.prs
-      })
+      const model = withContext(
+        buildModel({
+          ...fetched.data,
+          repo: repo.repo,
+          includeClosed,
+          currentBranch,
+          totalIssues: fetched.totals.issues,
+          totalPrs: fetched.totals.prs
+        })
+      )
       await writeCache(orca, repo.repo, mode, { model, fetchedAt: model.fetchedAt })
       return { ok: true, model }
     } catch (error) {
+      await localWatcher.sync(null, scope)
       return {
         ok: false,
         error: { code: 'unknown', message: `读取看板数据失败：${messageOf(error)}` }
@@ -150,8 +210,52 @@ export default function activate(orca: OrcaWorkerApi): void {
     return { ok: true }
   })
 
+  orca.panels.handle('board.setDataSource', async (input) => {
+    const source: DataSource = input?.source === 'local' ? 'local' : 'github'
+    let workspaceId = input?.workspaceId?.trim() || undefined
+    if (!workspaceId) {
+      const workspace = await readWorkspace(orca)
+      if (workspace.ok) workspaceId = workspace.workspace.id
+    }
+    if (workspaceId) {
+      await orca.storage.set(dataSourceStorageKey(workspaceId), source)
+    }
+    if (source !== 'local') {
+      await localWatcher.sync(null, watchScope(input?.surface, workspaceId))
+    }
+    return { ok: true, source, ...(workspaceId ? { workspaceId } : {}) }
+  })
+
   orca.panels.handle('board.listRepos', async () => {
     return { repos: await listWorkspaceRepos(orca) }
+  })
+
+  orca.panels.handle('board.openFile', async (input) => {
+    const safePath = sanitizeWorkspaceRelativePath(input?.path)
+    if (!safePath) {
+      return {
+        ok: false,
+        error: { code: 'unknown', message: '无效的工作区文件路径。' }
+      }
+    }
+
+    const requestedWorkspaceId =
+      typeof input?.workspaceId === 'string' ? input.workspaceId.trim() || undefined : undefined
+    const workspace = await readWorkspace(orca, requestedWorkspaceId)
+    if (!workspace.ok) return workspace
+
+    try {
+      await orca.host.call('editor.open', {
+        workspaceId: workspace.workspace.id,
+        path: safePath
+      })
+      return { ok: true }
+    } catch (error) {
+      return {
+        ok: false,
+        error: { code: 'unknown', message: `打不开文件：${messageOf(error)}` }
+      }
+    }
   })
 
   orca.commands.register('githubBoard.open', async (): Promise<OpenResult> => {
@@ -227,6 +331,25 @@ async function readDemoVariant(orca: OrcaWorkerApi): Promise<DemoVariant> {
   }
 }
 
+async function loadLocalResult(
+  orca: OrcaWorkerApi,
+  workspace: { id: string; path: string; displayName: string; branch: string },
+  includeClosed: boolean
+): Promise<BoardResult> {
+  const currentBranch = workspace.branch || (await readCurrentBranch(orca))
+  const model = await readLocalBoard({
+    workspacePath: workspace.path,
+    workspaceName: workspace.displayName,
+    includeClosed,
+    currentBranch
+  })
+  return { ok: true, model: { ...model, workspaceId: workspace.id } }
+}
+
+function watchScope(surface?: 'panel' | 'editor', workspaceId?: string): string {
+  return surface === 'editor' && workspaceId ? `editor:${workspaceId}` : 'panel'
+}
+
 async function writePointerIfMissing(path: string): Promise<void> {
   try {
     await writeFile(path, POINTER_CONTENT, { flag: 'wx', encoding: 'utf8' })
@@ -234,4 +357,19 @@ async function writePointerIfMissing(path: string): Promise<void> {
     if ((error as { code?: string }).code === 'EEXIST') return
     throw error
   }
+}
+
+/** Validates that a path stays strictly inside the workspace root. */
+function sanitizeWorkspaceRelativePath(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null
+  const trimmed = raw.trim()
+  if (!trimmed || trimmed.includes('\0')) return null
+  if (isAbsolute(trimmed) || trimmed.startsWith('/') || trimmed.startsWith('\\')) return null
+  if (/^[a-zA-Z]:/.test(trimmed)) return null
+
+  const sentinelRoot = resolve('/workspace-root')
+  const resolved = resolve(sentinelRoot, trimmed.replace(/\\/g, '/'))
+  const rel = relative(sentinelRoot, resolved)
+  if (!rel || rel === '.' || rel.startsWith('..') || isAbsolute(rel)) return null
+  return rel.replace(/\\/g, '/')
 }

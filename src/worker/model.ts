@@ -1,3 +1,4 @@
+export type DataSource = 'github' | 'local'
 export type RepoRef = { owner: string; name: string; url: string }
 export type Person = { login: string; name: string | null }
 export type Label = { name: string; color: string }
@@ -8,6 +9,10 @@ export type PrStatus = 'draft' | 'open' | 'review' | 'merged' | 'closed'
 export type IssueNode = {
   kind: 'issue'
   number: number
+  /** Optional display label (e.g. `#01` or `#01 (auth)` in local mode). */
+  displayId?: string
+  /** Optional local file path to open in the Orca editor. */
+  localPath?: string
   title: string
   url: string
   state: 'open' | 'closed'
@@ -57,7 +62,15 @@ export type RelationEdge = {
   crossRepo?: boolean
 }
 
-export type IssueGroup = { key: string; title: string; kind: 'epic' | 'orphan'; issueNumbers: number[] }
+export type IssueGroup = {
+  key: string
+  title: string
+  kind: 'epic' | 'orphan'
+  issueNumbers: number[]
+  hiddenCount?: number
+  docPath?: string
+  docLabel?: string
+}
 export type PrGroup = { key: string; title: string; kind: 'stack' | 'issue' | 'standalone'; prNumbers: number[] }
 
 /** One parallel batch of the execution-order layout; `index` is global, starting at 1. */
@@ -69,11 +82,17 @@ export type IssueWaveGroup = {
   title: string
   kind: 'epic' | 'orphan'
   waves: Wave[]
+  docPath?: string
+  docLabel?: string
 }
 
 export type FocusNeighborhood = { focus: number; upstream: number[]; downstream: number[]; tail: number[] }
 
 export type BoardModel = {
+  /** Data source that produced this model; defaults to `'github'` when omitted. */
+  source?: DataSource
+  /** The Orca workspace ID this model was resolved for, when known. */
+  workspaceId?: string
   repo: RepoRef
   fetchedAt: string
   stale: boolean
@@ -110,9 +129,14 @@ export type BoardErrorCode =
 export type BoardError = { code: BoardErrorCode; message: string; retryAfterMs?: number }
 export type BoardResult = { ok: true; model: BoardModel } | { ok: false; error: BoardError }
 
-/** The empty model every surface renders until real GitHub data lands. */
-export function placeholderModel(repo: RepoRef, demo = false): BoardModel {
+/** The empty model every surface renders until real data lands. */
+export function placeholderModel(
+  repo: RepoRef,
+  demo = false,
+  source: DataSource = 'github'
+): BoardModel {
   return {
+    source,
     repo,
     fetchedAt: new Date().toISOString(),
     stale: false,

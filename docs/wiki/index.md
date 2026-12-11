@@ -4,7 +4,9 @@
 
 ## 当前状态
 
-2026-12-08：v0.2.5 准备发布。显示名改为 `I wanna see the issues! (unofficial)`，补了非官方声明；安装包从 8.1 MB 压到约 1.3 MB。社区目录里 v0.2.4 处于 `under-review`（名字、体积），合并并打 `v0.2.5` tag 后会自动重查。背景见 [issue #29](https://github.com/a-RunShine/orca-github-board/issues/29)。
+2026-12-11：v0.3.0 准备发布。新增基于 `.scratch/` 的本地 issue 查看模式（数据源切换、`/to-tickets` 与 `/wayfinder` 解析、按功能目录筛选、点击打开本地 `.md`、目录防抖监听刷新；PR #38、议题 #32–#37，决策见 [ADR-0007](../adr/0007-local-scratch-data-source.md)）。
+
+2026-12-08：v0.2.5 发布。显示名改为 `I wanna see the issues! (unofficial)`，补了非官方声明；安装包从 8.1 MB 压到约 1.3 MB。背景见 [issue #29](https://github.com/a-RunShine/orca-github-board/issues/29)。
 
 ## 项目与决定
 

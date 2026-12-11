@@ -1,12 +1,23 @@
-import type { BoardResult } from './worker/model.ts'
+import type { BoardError, BoardResult, DataSource } from './worker/model.ts'
 
 export {}
 
 declare module 'orca' {
   interface PluginRequests {
     'board.get': {
-      input: { includeClosed?: boolean; refresh?: boolean; demo?: boolean }
+      input: {
+        includeClosed?: boolean
+        refresh?: boolean
+        demo?: boolean
+        source?: DataSource
+        workspaceId?: string
+        surface?: 'panel' | 'editor'
+      }
       output: BoardResult
+    }
+    'board.setDataSource': {
+      input: { source: DataSource; workspaceId?: string; surface?: 'panel' | 'editor' }
+      output: { ok: true; source: DataSource; workspaceId?: string }
     }
     'board.setDemo': {
       input: { on: boolean; variant?: 'default' | 'empty' | 'stale' }
@@ -17,6 +28,10 @@ declare module 'orca' {
       output: {
         repos: { owner: string; name: string; path: string; displayName: string }[]
       }
+    }
+    'board.openFile': {
+      input: { path: string; workspaceId?: string }
+      output: { ok: true } | { ok: false; error: BoardError }
     }
     /**
      * Writes the UI state the board restores on mount. Used by the screenshot flow

@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "github-board",
   "name": "I wanna see the issues! (unofficial)",
-  "version": "0.2.5",
+  "version": "0.3.0",
   "publisher": "a-runshine",
   "license": "MIT",
   "description": "非官方社区插件，与 GitHub 无隶属或背书关系。把 GitHub issue 与 PR 的显式关系画出来。",
