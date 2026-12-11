@@ -3268,6 +3268,92 @@ export const STYLES = `
     word-break: break-all;
   }
 
+  /* --- 抽屉顶部关联关系条与跳转历史 --- */
+
+  .ghb-drawer-relations {
+    flex: 1 1 100%;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+    padding-top: 4px;
+  }
+
+  .ghb-drawer-relations[hidden] {
+    display: none;
+  }
+
+  .ghb-drawer-rel-chip {
+    max-width: 100%;
+  }
+
+  .ghb-drawer-rel-external {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    max-width: 100%;
+    height: 16px;
+    padding: 0 5px;
+    overflow: hidden;
+    border: 1px dashed var(--ghb-line);
+    border-radius: 4px;
+    background: transparent;
+    color: var(--ghb-muted);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 9.5px;
+    line-height: 1;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    cursor: pointer;
+  }
+
+  .ghb-drawer-rel-external:hover {
+    text-decoration: underline;
+  }
+
+  .ghb-drawer-rel-more {
+    flex: none;
+    height: 16px;
+    padding: 0 6px;
+    border: 1px solid var(--ghb-line);
+    border-radius: 4px;
+    background: rgba(127, 127, 127, 0.08);
+    color: var(--ghb-muted);
+    font: inherit;
+    font-size: 9.5px;
+    line-height: 1;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+
+  .ghb-drawer-rel-more:hover {
+    background: rgba(127, 127, 127, 0.16);
+  }
+
+  .ghb-drawer-back,
+  .ghb-drawer-forward {
+    padding: 3px 10px;
+    border: 1px solid var(--ghb-line);
+    border-radius: 6px;
+    background: rgba(127, 127, 127, 0.08);
+    color: ${FOREGROUND};
+    font: inherit;
+    font-size: 11px;
+    cursor: pointer;
+  }
+
+  .ghb-drawer-back:hover:not(:disabled),
+  .ghb-drawer-forward:hover:not(:disabled) {
+    background: rgba(127, 127, 127, 0.16);
+  }
+
+  .ghb-drawer-back:disabled,
+  .ghb-drawer-forward:disabled {
+    cursor: default;
+    opacity: 0.45;
+  }
+
 `
 
 /** Paints the frame background/foreground and installs the inline stylesheet. */
