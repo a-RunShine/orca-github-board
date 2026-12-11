@@ -1,8 +1,8 @@
 import '../protocol.ts'
 import { readStoredDataSource } from '../storage-keys.ts'
-import type { BoardError, BoardModel, BoardResult, DataSource, IssueNode } from '../worker/model.ts'
+import type { BoardError, BoardModel, BoardResult, DataSource, IssueNode, PrNode } from '../worker/model.ts'
 import { element as el } from './dom.ts'
-import { createIssueDrawer, type IssueDrawer } from './drawer.ts'
+import { createDetailDrawer, type DetailDrawer } from './drawer.ts'
 import { messageOf, renderErrorState } from './errors.ts'
 import {
   ALL_FEATURES_KEY,
@@ -326,9 +326,11 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
   renderControls(elements, state, wide, activeSource)
 
   let current: BoardModel | null = null
-  // The read-only Issue 详情抽屉: github rows open it, local rows never reach it.
-  const drawer: IssueDrawer = createIssueDrawer(() =>
-    current ? `${current.repo.owner}/${current.repo.name}` : 'unknown/unknown'
+  // The read-only Issue/PR 详情抽屉: github rows open it, local rows never reach it.
+  const drawer: DetailDrawer = createDetailDrawer(
+    () => (current ? `${current.repo.owner}/${current.repo.name}` : 'unknown/unknown'),
+    {},
+    { surface: options.surface }
   )
   root.append(drawer.element)
   let selectedFeature = ALL_FEATURES_KEY
@@ -834,16 +836,31 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
 
   /** GitHub Issue rows and 尾部关联 Issue chips open the 详情抽屉 in place. */
   function openIssueDrawer(issue: IssueNode): void {
-    drawer.open({ number: issue.number, title: issue.title, url: issue.url })
+    drawer.openIssue({ number: issue.number, title: issue.title, url: issue.url })
   }
 
   /** PR-view 尾部关联 chips carry only a number; resolve it against the model. */
   function openIssueDrawerByNumber(number: number): void {
     const issue = current?.issues.find((candidate) => candidate.number === number)
-    drawer.open({
+    drawer.openIssue({
       number,
       title: issue?.title ?? '',
       url: issue?.url ?? (current ? `${current.repo.url}/issues/${number}` : '')
+    })
+  }
+
+  /** GitHub PR rows and 尾部关联 PR chips open the PR 详情抽屉 in place. */
+  function openPrDrawer(pr: PrNode): void {
+    drawer.openPr({ number: pr.number, title: pr.title, url: pr.url })
+  }
+
+  /** Issue-view 尾部关联 PR chips carry only a number; resolve it against the model. */
+  function openPrDrawerByNumber(number: number): void {
+    const pr = current?.prs.find((candidate) => candidate.number === number)
+    drawer.openPr({
+      number,
+      title: pr?.title ?? '',
+      url: pr?.url ?? (current ? `${current.repo.url}/pull/${number}` : '')
     })
   }
 
@@ -890,7 +907,7 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
       },
       onFocus: (number) => focusIssue(model, number),
       onIssueOpen: openIssueDrawer,
-      onPrChip: (number) => jump('pr', number)
+      onPrChip: openPrDrawerByNumber
     })
   }
 
@@ -917,6 +934,7 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
         state: prState,
         signal,
         onChange,
+        onPrOpen: openPrDrawer,
         onIssueChip: openIssueDrawerByNumber
       })
     )

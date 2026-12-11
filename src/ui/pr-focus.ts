@@ -23,6 +23,8 @@ export type PrFocusRenderOptions = {
   onShowTree?: () => void
   /** Called by a tail issue chip; the board switches to the Issue view and focuses it. */
   onIssueChip?: (number: number) => void
+  /** Called by the center card in GitHub mode; the board opens the PR 详情抽屉. */
+  onPrOpen?: (pr: PrNode) => void
 }
 
 const MAX_HISTORY = 20
@@ -119,7 +121,7 @@ export function renderPrFocus(
 
   main.append(
     focusColumn('上游', neighbourhood.upstream, model, state, repaint, '没有上游 PR'),
-    centerCard(focused),
+    centerCard(focused, options.onPrOpen),
     focusColumn('下游', neighbourhood.downstream, model, state, repaint, '没有下游 PR')
   )
 
@@ -268,7 +270,7 @@ function neighbourCard(node: PrNode, state: PrFocusState, repaint: () => void): 
   return card
 }
 
-function centerCard(node: PrNode): HTMLElement {
+function centerCard(node: PrNode, onPrOpen?: (pr: PrNode) => void): HTMLElement {
   const card = element('div', 'ghb-focus-center')
   card.setAttribute('role', 'button')
   card.tabIndex = 0
@@ -287,6 +289,11 @@ function centerCard(node: PrNode): HTMLElement {
   )
 
   const open = (): void => {
+    // GitHub center cards open the in-app PR 详情抽屉; without one, fall back out.
+    if (onPrOpen) {
+      onPrOpen(node)
+      return
+    }
     void orca.shell?.openExternal(node.url)
   }
 
