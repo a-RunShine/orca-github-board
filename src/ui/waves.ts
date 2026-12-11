@@ -24,6 +24,8 @@ export type WaveViewOptions = {
   signal?: AbortSignal
   /** Called by a row's 聚焦 button; the board switches to the focus layout. */
   onFocus?: (number: number) => void
+  /** Called by a row click/keyboard in GitHub mode; the board opens the 详情抽屉. */
+  onIssueOpen?: (issue: IssueNode) => void
 }
 
 type RenderContext = {
@@ -193,7 +195,17 @@ function renderWaveRow(
     `${displayId} ${issue.title}，${ISSUE_WORK_STATE_LABELS[issue.workState]}，第 ${wave.index} 波`
   )
 
-  const open = (): void => openIssueTarget(issue, context.model.workspaceId)
+  const open = (): void => {
+    if (issue.localPath) {
+      openIssueTarget(issue, context.model.workspaceId)
+      return
+    }
+    if (context.options.onIssueOpen) {
+      context.options.onIssueOpen(issue)
+      return
+    }
+    openIssueTarget(issue, context.model.workspaceId)
+  }
   row.addEventListener('click', open)
   row.addEventListener('keydown', (event) => {
     if (event.key !== 'Enter' && event.key !== ' ') return

@@ -24,6 +24,27 @@ declare module 'orca' {
       output: { ok: true }
     }
     'board.setRepoOverride': { input: { repo: string }; output: { ok: true } }
+    'board.getIssueDetail': {
+      input: { owner?: string; name?: string; number: number; refresh?: boolean }
+      output:
+        | {
+            ok: true
+            detail: {
+              kind: 'issue'
+              number: number
+              title: string
+              url: string
+              state: 'open' | 'closed'
+              body: string
+              author: string | null
+              assignees: { login: string; name: string | null }[]
+              labels: { name: string; color: string }[]
+              comments: { author: string; body: string; url: string; createdAt: string }[]
+              updatedAt: string
+            }
+          }
+        | { ok: false; error: { code: string; message: string; retryAfterMs?: number } }
+    }
     'board.listRepos': {
       output: {
         repos: { owner: string; name: string; path: string; displayName: string }[]

@@ -1,7 +1,8 @@
 import '../protocol.ts'
 import { readStoredDataSource } from '../storage-keys.ts'
-import type { BoardError, BoardModel, BoardResult, DataSource } from '../worker/model.ts'
+import type { BoardError, BoardModel, BoardResult, DataSource, IssueNode } from '../worker/model.ts'
 import { element as el } from './dom.ts'
+import { createIssueDrawer, type IssueDrawer } from './drawer.ts'
 import { messageOf, renderErrorState } from './errors.ts'
 import {
   ALL_FEATURES_KEY,
@@ -325,6 +326,11 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
   renderControls(elements, state, wide, activeSource)
 
   let current: BoardModel | null = null
+  // The read-only Issue 详情抽屉: github rows open it, local rows never reach it.
+  const drawer: IssueDrawer = createIssueDrawer(() =>
+    current ? `${current.repo.owner}/${current.repo.name}` : 'unknown/unknown'
+  )
+  root.append(drawer.element)
   let selectedFeature = ALL_FEATURES_KEY
   let showClosed = false
   let jumpNotice: JumpNotice | null = null
@@ -826,6 +832,21 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
     paintBody()
   }
 
+  /** GitHub Issue rows and 尾部关联 Issue chips open the 详情抽屉 in place. */
+  function openIssueDrawer(issue: IssueNode): void {
+    drawer.open({ number: issue.number, title: issue.title, url: issue.url })
+  }
+
+  /** PR-view 尾部关联 chips carry only a number; resolve it against the model. */
+  function openIssueDrawerByNumber(number: number): void {
+    const issue = current?.issues.find((candidate) => candidate.number === number)
+    drawer.open({
+      number,
+      title: issue?.title ?? '',
+      url: issue?.url ?? (current ? `${current.repo.url}/issues/${number}` : '')
+    })
+  }
+
   function renderIssueSection(
     model: BoardModel,
     surface: BoardSurface,
@@ -850,7 +871,8 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
         surface,
         showClosed,
         signal,
-        onFocus: (number) => focusIssue(model, number)
+        onFocus: (number) => focusIssue(model, number),
+        onIssueOpen: openIssueDrawer
       })
     }
 
@@ -867,6 +889,7 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
         persistPin(number)
       },
       onFocus: (number) => focusIssue(model, number),
+      onIssueOpen: openIssueDrawer,
       onPrChip: (number) => jump('pr', number)
     })
   }
@@ -894,7 +917,7 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
         state: prState,
         signal,
         onChange,
-        onIssueChip: (number) => jump('issue', number)
+        onIssueChip: openIssueDrawerByNumber
       })
     )
     return host
