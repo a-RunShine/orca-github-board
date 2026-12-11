@@ -41,6 +41,7 @@ declare module 'orca' {
               labels: { name: string; color: string }[]
               comments: { author: string; body: string; url: string; createdAt: string }[]
               updatedAt: string
+              viewerLogin?: string | null
             }
           }
         | { ok: false; error: { code: string; message: string; retryAfterMs?: number } }
@@ -86,6 +87,39 @@ declare module 'orca' {
                   }
               )[]
               updatedAt: string
+              viewerLogin?: string | null
+            }
+          }
+        | { ok: false; error: { code: string; message: string; retryAfterMs?: number } }
+    }
+    'board.addComment': {
+      input: { owner?: string; name?: string; kind?: 'issue' | 'pr'; number: number; body: string }
+      output:
+        | {
+            ok: true
+            comment: { id: number; author: string; body: string; url: string; createdAt: string }
+          }
+        | { ok: false; error: { code: string; message: string; retryAfterMs?: number } }
+    }
+    'board.submitPrReview': {
+      input: {
+        owner?: string
+        name?: string
+        number: number
+        event: 'APPROVE' | 'REQUEST_CHANGES' | 'COMMENT'
+        body: string
+      }
+      output:
+        | {
+            ok: true
+            review: {
+              id: number
+              author: string
+              body: string
+              url: string
+              createdAt: string
+              state: 'APPROVED' | 'CHANGES_REQUESTED' | 'COMMENTED'
+              reviewState: 'approved' | 'changes_requested' | 'commented'
             }
           }
         | { ok: false; error: { code: string; message: string; retryAfterMs?: number } }

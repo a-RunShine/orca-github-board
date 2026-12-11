@@ -20,6 +20,8 @@ export type IssueDetail = {
   labels: Label[]
   comments: IssueDetailComment[]
   updatedAt: string
+  /** Best-effort login of the token owner; absent when GitHub omits it. */
+  viewerLogin?: string | null
 }
 
 export type DetailResult = { ok: true; detail: IssueDetail } | { ok: false; error: BoardError }
@@ -65,6 +67,8 @@ export type PrDetail = {
   /** Comments and review summaries merged in time order; reviews carry their state. */
   timeline: PrDetailTimelineEntry[]
   updatedAt: string
+  /** Best-effort login of the token owner; absent when GitHub omits it. */
+  viewerLogin?: string | null
 }
 
 export type PrDetailResult = { ok: true; detail: PrDetail } | { ok: false; error: BoardError }
@@ -83,6 +87,7 @@ export type DetailDeps = {
 const ENDPOINT = 'https://api.github.com/graphql'
 const ISSUE_DETAIL_QUERY = `
 query BoardIssueDetail($owner: String!, $name: String!, $number: Int!) {
+  viewer { login }
   repository(owner: $owner, name: $name) {
     issue(number: $number) {
       number
@@ -126,6 +131,13 @@ type RawDetailNode = {
         }[]
       | null
   } | null
+}
+
+/** Best-effort token-owner login from the same detail query; null when GitHub omits it. */
+function viewerLoginOf(payload: unknown): string | null {
+  const login = (payload as { data?: { viewer?: { login?: unknown } | null } | null })?.data
+    ?.viewer?.login
+  return typeof login === 'string' && login ? login : null
 }
 
 /** Fetches one issue's full body, labels and discussion comments on demand. */
@@ -213,13 +225,15 @@ export async function fetchIssueDetail(
       assignees,
       labels,
       comments,
-      updatedAt: typeof node.updatedAt === 'string' ? node.updatedAt : ''
+      updatedAt: typeof node.updatedAt === 'string' ? node.updatedAt : '',
+      viewerLogin: viewerLoginOf(payload)
     }
   }
 }
 
 const PR_DETAIL_QUERY = `
 query BoardPrDetail($owner: String!, $name: String!, $number: Int!) {
+  viewer { login }
   repository(owner: $owner, name: $name) {
     pullRequest(number: $number) {
       number
@@ -442,7 +456,234 @@ export async function fetchPrDetail(
       comments,
       reviews,
       timeline,
-      updatedAt: typeof node.updatedAt === 'string' ? node.updatedAt : ''
+      updatedAt: typeof node.updatedAt === 'string' ? node.updatedAt : '',
+      viewerLogin: viewerLoginOf(payload)
+    }
+  }
+}
+
+/* --- Comment & PR review write operations (#45) --- */
+
+const REST_BASE = 'https://api.github.com'
+
+export type WriteDeps = {
+  fetchImpl?: typeof fetch
+}
+
+export type CommentInput = {
+  repo: RepoRef
+  token: string
+  number: number
+  body: string
+  signal?: AbortSignal
+}
+
+export type PostedComment = {
+  id: number
+  author: string
+  body: string
+  url: string
+  createdAt: string
+}
+
+export type PostCommentResult = { ok: true; comment: PostedComment } | { ok: false; error: BoardError }
+
+export type ReviewEvent = 'APPROVE' | 'REQUEST_CHANGES' | 'COMMENT'
+
+export type ReviewInput = {
+  repo: RepoRef
+  token: string
+  number: number
+  event: ReviewEvent
+  body: string
+  signal?: AbortSignal
+}
+
+export type SubmittedReview = {
+  id: number
+  author: string
+  body: string
+  url: string
+  createdAt: string
+  state: 'APPROVED' | 'CHANGES_REQUESTED' | 'COMMENTED'
+  /** The board badge value this review maps to; plain comments keep the badge as-is. */
+  reviewState: 'approved' | 'changes_requested' | 'commented'
+}
+
+export type SubmitReviewResult =
+  | { ok: true; review: SubmittedReview }
+  | { ok: false; error: BoardError }
+
+/** Best-effort `message` from a failed REST response, for 422 validation details. */
+async function writeFailureMessage(response: Response): Promise<string | null> {
+  try {
+    const payload = (await response.json()) as { message?: unknown } | null
+    return typeof payload?.message === 'string' && payload.message ? payload.message : null
+  } catch {
+    return null
+  }
+}
+
+/** Maps a failed comment/review POST onto the board error contract with write hints. */
+async function errorFromWriteHttp(response: Response): Promise<BoardError> {
+  if (response.status === 401) {
+    return { code: 'no_token', message: 'GitHub token 无效或已过期，写入被拒绝。' }
+  }
+  if (response.status === 403) {
+    if (response.headers.get('x-ratelimit-remaining') === '0') {
+      return errorFromHttp(response.status, response.headers)
+    }
+    return {
+      code: 'token_forbidden',
+      message: 'GitHub 拒绝了写入：token 没有这个仓库的写入权限。'
+    }
+  }
+  if (response.status === 404) {
+    return { code: 'repo_not_found', message: '找不到这个 GitHub 仓库。' }
+  }
+  if (response.status === 422) {
+    const detail = await writeFailureMessage(response)
+    return {
+      code: 'unknown',
+      message: detail
+        ? `GitHub 拒绝了这次提交：${detail}`
+        : 'GitHub 拒绝了这次提交（可能是重复提交，或给自己的 PR 评审）。'
+    }
+  }
+  return { code: 'unknown', message: `GitHub 返回了 HTTP ${response.status}，写入没有成功。` }
+}
+
+type RestCommentNode = {
+  id?: unknown
+  user?: { login?: unknown } | null
+  body?: unknown
+  html_url?: unknown
+  created_at?: unknown
+}
+
+function postedCommentOf(node: RestCommentNode): PostedComment {
+  const login = node?.user?.login
+  return {
+    id: typeof node?.id === 'number' ? node.id : 0,
+    author: typeof login === 'string' && login ? login : '未知用户',
+    body: typeof node?.body === 'string' ? node.body : '',
+    url: typeof node?.html_url === 'string' ? node.html_url : '',
+    createdAt: typeof node?.created_at === 'string' ? node.created_at : ''
+  }
+}
+
+/**
+ * Posts a plain timeline comment. The same issues endpoint serves PRs,
+ * so one handler covers both drawers.
+ */
+export async function postIssueComment(
+  input: CommentInput,
+  deps: WriteDeps = {}
+): Promise<PostCommentResult> {
+  const fetchImpl = deps.fetchImpl ?? globalThis.fetch
+  let response: Response
+  try {
+    response = await fetchImpl(
+      `${REST_BASE}/repos/${input.repo.owner}/${input.repo.name}/issues/${input.number}/comments`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${input.token}`,
+          'Content-Type': 'application/json',
+          Accept: 'application/vnd.github+json'
+        },
+        body: JSON.stringify({ body: input.body }),
+        signal: input.signal
+      }
+    )
+  } catch (error) {
+    return { ok: false, error: networkError(error) }
+  }
+
+  if (!response.ok) {
+    return { ok: false, error: await errorFromWriteHttp(response) }
+  }
+
+  let payload: unknown
+  try {
+    payload = await response.json()
+  } catch {
+    return {
+      ok: false,
+      error: { code: 'unknown', message: 'GitHub 返回了无法解析的数据。' }
+    }
+  }
+  return { ok: true, comment: postedCommentOf(payload as RestCommentNode) }
+}
+
+type RestReviewNode = {
+  id?: unknown
+  user?: { login?: unknown } | null
+  body?: unknown
+  html_url?: unknown
+  submitted_at?: unknown
+  state?: unknown
+}
+
+function submittedStateOf(state: unknown): SubmittedReview['state'] {
+  if (state === 'APPROVED' || state === 'CHANGES_REQUESTED' || state === 'COMMENTED') {
+    return state
+  }
+  return 'COMMENTED'
+}
+
+/** Submits a lightweight PR review: Approve, Request Changes, or Comment + summary. */
+export async function submitPrReview(
+  input: ReviewInput,
+  deps: WriteDeps = {}
+): Promise<SubmitReviewResult> {
+  const fetchImpl = deps.fetchImpl ?? globalThis.fetch
+  let response: Response
+  try {
+    response = await fetchImpl(
+      `${REST_BASE}/repos/${input.repo.owner}/${input.repo.name}/pulls/${input.number}/reviews`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${input.token}`,
+          'Content-Type': 'application/json',
+          Accept: 'application/vnd.github+json'
+        },
+        body: JSON.stringify({ event: input.event, body: input.body }),
+        signal: input.signal
+      }
+    )
+  } catch (error) {
+    return { ok: false, error: networkError(error) }
+  }
+
+  if (!response.ok) {
+    return { ok: false, error: await errorFromWriteHttp(response) }
+  }
+
+  let payload: unknown
+  try {
+    payload = await response.json()
+  } catch {
+    return {
+      ok: false,
+      error: { code: 'unknown', message: 'GitHub 返回了无法解析的数据。' }
+    }
+  }
+  const node = payload as RestReviewNode
+  const state = submittedStateOf(node?.state)
+  const login = node?.user?.login
+  return {
+    ok: true,
+    review: {
+      id: typeof node?.id === 'number' ? node.id : 0,
+      author: typeof login === 'string' && login ? login : '未知用户',
+      body: typeof node?.body === 'string' ? node.body : '',
+      url: typeof node?.html_url === 'string' ? node.html_url : '',
+      createdAt: typeof node?.submitted_at === 'string' ? node.submitted_at : '',
+      state,
+      reviewState:
+        state === 'APPROVED' ? 'approved' : state === 'CHANGES_REQUESTED' ? 'changes_requested' : 'commented'
     }
   }
 }

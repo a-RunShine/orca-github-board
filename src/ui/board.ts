@@ -3,6 +3,7 @@ import { readStoredDataSource } from '../storage-keys.ts'
 import type { BoardError, BoardModel, BoardResult, DataSource, IssueNode, PrNode } from '../worker/model.ts'
 import { element as el } from './dom.ts'
 import { createDetailDrawer, type DetailDrawer } from './drawer.ts'
+import type { SubmittedBadgeState } from './drawer-mutations.ts'
 import { messageOf, renderErrorState } from './errors.ts'
 import {
   ALL_FEATURES_KEY,
@@ -77,6 +78,23 @@ type LoadRequest = { refresh?: boolean; reset?: boolean; source?: DataSource }
 
 /** The "not in the current model" hint after a cross-view jump. */
 type JumpNotice = { kind: BoardView; number: number; url: string }
+
+/**
+ * Patches a PR node's review badge after a drawer review lands. Plain comments
+ * (`commented`) leave the badge as-is; Approve / Request Changes flip it.
+ * Returns true when the node exists, so the caller can repaint that view.
+ */
+export function applyPrReviewBadge(
+  model: BoardModel | null,
+  number: number,
+  reviewState: SubmittedBadgeState
+): boolean {
+  const node = model?.prs.find((candidate) => candidate.number === number)
+  if (!node) return false
+  if (reviewState === 'approved') node.reviewState = 'approved'
+  else if (reviewState === 'changes_requested') node.reviewState = 'changes_requested'
+  return true
+}
 
 function segmented<T extends string>(
   label: string,
@@ -326,10 +344,15 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
   renderControls(elements, state, wide, activeSource)
 
   let current: BoardModel | null = null
-  // The read-only Issue/PR 详情抽屉: github rows open it, local rows never reach it.
+  // The Issue/PR 详情抽屉: github rows open it, local rows never reach it.
+  // A successful drawer review patches the board's PR badge and repaints the view.
   const drawer: DetailDrawer = createDetailDrawer(
     () => (current ? `${current.repo.owner}/${current.repo.name}` : 'unknown/unknown'),
-    {},
+    {
+      onPrReviewSynced: (number, reviewState) => {
+        if (applyPrReviewBadge(current, number, reviewState) && current) paintBody()
+      }
+    },
     { surface: options.surface }
   )
   root.append(drawer.element)
