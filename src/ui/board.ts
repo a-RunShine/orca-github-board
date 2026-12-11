@@ -329,7 +329,7 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
   // The read-only Issue/PR 详情抽屉: github rows open it, local rows never reach it.
   const drawer: DetailDrawer = createDetailDrawer(
     () => (current ? `${current.repo.owner}/${current.repo.name}` : 'unknown/unknown'),
-    {},
+    { getModel: () => current },
     { surface: options.surface }
   )
   root.append(drawer.element)

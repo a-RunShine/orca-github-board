@@ -1,4 +1,5 @@
 import { element } from './dom.ts'
+import type { BoardModel } from '../worker/model.ts'
 import type { Label } from '../worker/model.ts'
 import type { IssueDetail, PrDetail } from '../worker/detail.ts'
 import { labelChip } from './issue-shared.ts'
@@ -32,6 +33,8 @@ export type DrawerDeps = {
   fetchPrDetail?: (number: number, refresh: boolean) => Promise<PrDrawerFetchResult>
   /** Defaults to `orca.shell.openExternal`; injected in tests. */
   openExternal?: (url: string) => void
+  /** Board model the header relations bar reads; the board wires the live model. */
+  getModel?: () => BoardModel | null
 }
 
 export type DrawerSurface = 'panel' | 'editor'
@@ -64,6 +67,21 @@ export type DetailDrawer = {
 }
 
 type CurrentItem = { kind: 'issue' | 'pr'; number: number; title: string; url: string }
+
+/** Header relations bar shows this many chips before collapsing the rest behind `+N`. */
+export const MAX_VISIBLE_RELATIONS = 7
+
+type InRepoRelation = { kind: 'issue' | 'pr'; number: number; prefix: string; tone: 'in' | 'out' | 'soft' }
+
+/** `owner/repo#N` → the issue URL in that repository. A malformed ref does nothing. */
+function referenceUrl(reference: string): string | null {
+  const hash = reference.lastIndexOf('#')
+  if (hash <= 0) return null
+  const repo = reference.slice(0, hash)
+  const number = reference.slice(hash + 1)
+  if (!/^\d+$/.test(number)) return null
+  return `https://github.com/${repo}/issues/${number}`
+}
 
 const WIDE_BODY_WIDTH = 900
 /** A panel is narrow by nature; only a very wide frame earns it the workbench. */
@@ -119,6 +137,7 @@ export function createDetailDrawer(
     ((url: string) => {
       void orca.shell?.openExternal(url)
     })
+  const getModel = deps.getModel ?? ((): BoardModel | null => null)
 
   const cache = new Map<string, IssueDetail | PrDetail>()
   const keyOf = (kind: 'issue' | 'pr', number: number): string =>
@@ -142,6 +161,16 @@ export function createDetailDrawer(
   badges.hidden = true
   const meta = element('div', 'ghb-drawer-meta')
   const actions = element('div', 'ghb-drawer-actions')
+  const backBtn = element('button', 'ghb-drawer-back', '← 返回上一条')
+  backBtn.type = 'button'
+  backBtn.title = '返回上一条（抽屉内跳转历史）'
+  backBtn.setAttribute('aria-label', '返回上一条')
+  backBtn.disabled = true
+  const forwardBtn = element('button', 'ghb-drawer-forward', '前进 →')
+  forwardBtn.type = 'button'
+  forwardBtn.title = '前进到下一条（抽屉内跳转历史）'
+  forwardBtn.setAttribute('aria-label', '前进')
+  forwardBtn.disabled = true
   const refreshBtn = element('button', 'ghb-drawer-refresh', '刷新')
   refreshBtn.type = 'button'
   refreshBtn.title = '重新从 GitHub 拉取正文与评论'
@@ -152,8 +181,11 @@ export function createDetailDrawer(
   closeBtn.type = 'button'
   closeBtn.setAttribute('aria-label', '关闭详情抽屉')
   closeBtn.title = '关闭（Esc）'
-  actions.append(refreshBtn, openBtn, closeBtn)
-  header.append(title, branch, badges, meta, actions)
+  actions.append(backBtn, forwardBtn, refreshBtn, openBtn, closeBtn)
+  const relations = element('div', 'ghb-drawer-relations')
+  relations.setAttribute('aria-label', '关联关系')
+  relations.hidden = true
+  header.append(title, branch, badges, meta, actions, relations)
 
   const tabs = element('div', 'ghb-drawer-tabs')
   tabs.setAttribute('role', 'tablist')
@@ -181,6 +213,195 @@ export function createDetailDrawer(
   let current: CurrentItem | null = null
   let opened = false
   let tab: 'body' | 'discussion' | 'files' = 'body'
+  let backStack: CurrentItem[] = []
+  let forwardStack: CurrentItem[] = []
+  let relationsExpanded = false
+
+  function updateNavButtons(): void {
+    backBtn.disabled = backStack.length === 0
+    forwardBtn.disabled = forwardStack.length === 0
+  }
+
+  function targetInput(kind: 'issue' | 'pr', number: number): CurrentItem {
+    const model = getModel()
+    if (model) {
+      if (kind === 'issue') {
+        const node = model.issues.find((entry) => entry.number === number)
+        if (node) return { kind, number, title: node.title, url: node.url }
+      } else {
+        const node = model.prs.find((entry) => entry.number === number)
+        if (node) return { kind, number, title: node.title, url: node.url }
+      }
+      const repoUrl = model.repo.url
+      const url = kind === 'issue' ? `${repoUrl}/issues/${number}` : `${repoUrl}/pull/${number}`
+      return { kind, number, title: '', url }
+    }
+    return { kind, number, title: '', url: '' }
+  }
+
+  function collectRelations(item: CurrentItem): { inRepo: InRepoRelation[]; cross: string[] } {
+    const model = getModel()
+    if (!model) return { inRepo: [], cross: [] }
+    if (item.kind === 'issue') {
+      const node = model.issues.find((entry) => entry.number === item.number)
+      if (!node) return { inRepo: [], cross: [] }
+      const inRepo: InRepoRelation[] = []
+      if (node.parent !== null) inRepo.push({ kind: 'issue', number: node.parent, prefix: '父', tone: 'out' })
+      for (const number of node.subIssues) {
+        inRepo.push({ kind: 'issue', number, prefix: '子', tone: 'out' })
+      }
+      for (const number of node.blockedBy) {
+        inRepo.push({ kind: 'issue', number, prefix: '被阻', tone: 'in' })
+      }
+      for (const number of node.blocking) {
+        inRepo.push({ kind: 'issue', number, prefix: '阻塞', tone: 'out' })
+      }
+      for (const number of node.closedByPrs) {
+        inRepo.push({ kind: 'pr', number, prefix: 'PR', tone: 'out' })
+      }
+      if (node.duplicateOf !== null) {
+        inRepo.push({ kind: 'issue', number: node.duplicateOf, prefix: '重复', tone: 'soft' })
+      }
+      for (const number of node.relatesTo) {
+        inRepo.push({ kind: 'issue', number, prefix: '相关', tone: 'soft' })
+      }
+      const seen = new Set<string>()
+      const cross: string[] = []
+      for (const ref of [
+        ...node.crossRepoRefs,
+        ...(node.crossRepoBlockedBy ?? []),
+        ...(node.crossRepoBlocking ?? [])
+      ]) {
+        if (!seen.has(ref)) {
+          seen.add(ref)
+          cross.push(ref)
+        }
+      }
+      return { inRepo, cross }
+    }
+    const node = model.prs.find((entry) => entry.number === item.number)
+    if (!node) return { inRepo: [], cross: [] }
+    const inRepo: InRepoRelation[] = []
+    for (const number of node.closesIssues) {
+      inRepo.push({ kind: 'issue', number, prefix: '关闭', tone: 'out' })
+    }
+    for (const number of node.sameIssuePrs) {
+      inRepo.push({ kind: 'pr', number, prefix: '同题PR', tone: 'out' })
+    }
+    return { inRepo, cross: [...node.crossRepoRefs] }
+  }
+
+  function relationTitle(relation: InRepoRelation): string {
+    const model = getModel()
+    if (model) {
+      if (relation.kind === 'issue') {
+        const node = model.issues.find((entry) => entry.number === relation.number)
+        if (node) return `${relation.prefix} #${relation.number}：${node.title}（点击在抽屉内打开）`
+      } else {
+        const node = model.prs.find((entry) => entry.number === relation.number)
+        if (node) return `${relation.prefix} #${relation.number}：${node.title}（点击在抽屉内打开）`
+      }
+    }
+    return `${relation.prefix} #${relation.number}（点击在抽屉内打开）`
+  }
+
+  function paintRelations(item: CurrentItem): void {
+    const { inRepo, cross } = collectRelations(item)
+    relations.replaceChildren()
+    if (inRepo.length === 0 && cross.length === 0) {
+      relations.hidden = true
+      return
+    }
+    relations.hidden = false
+    const visible = relationsExpanded ? inRepo.length + cross.length : MAX_VISIBLE_RELATIONS
+    let shown = 0
+    const showInRepo = relationsExpanded ? inRepo : inRepo.slice(0, MAX_VISIBLE_RELATIONS)
+    shown += showInRepo.length
+    for (const relation of showInRepo) {
+      const chip = element(
+        'button',
+        `ghb-drawer-rel-chip ghb-rel-chip ghb-rel-${relation.tone}`,
+        `${relation.prefix} #${relation.number}`
+      )
+      chip.type = 'button'
+      chip.dataset.kind = relation.kind
+      chip.dataset.number = String(relation.number)
+      const label = relationTitle(relation)
+      chip.title = label
+      chip.setAttribute('aria-label', label)
+      chip.addEventListener('click', () => navigateTo(relation.kind, relation.number))
+      relations.append(chip)
+    }
+    const remaining = Math.max(0, MAX_VISIBLE_RELATIONS - shown)
+    if (!relationsExpanded) {
+      const crossShown = cross.slice(0, remaining)
+      for (const ref of crossShown) {
+        relations.append(crossChip(ref))
+        shown += 1
+      }
+    } else {
+      for (const ref of cross) {
+        relations.append(crossChip(ref))
+      }
+    }
+    const total = inRepo.length + cross.length
+    if (total > MAX_VISIBLE_RELATIONS) {
+      const hidden = total - (relationsExpanded ? total : MAX_VISIBLE_RELATIONS)
+      const more = element(
+        'button',
+        'ghb-drawer-rel-more',
+        relationsExpanded ? '收起' : `+${hidden}`
+      )
+      more.type = 'button'
+      more.title = relationsExpanded ? '收起多余关联' : `展开其余 ${hidden} 个关联`
+      more.setAttribute('aria-label', relationsExpanded ? '收起多余关联' : `展开其余 ${hidden} 个关联`)
+      more.addEventListener('click', () => {
+        relationsExpanded = !relationsExpanded
+        if (current) paintRelations(current)
+      })
+      relations.append(more)
+    }
+  }
+
+  function crossChip(ref: string): HTMLElement {
+    const chip = element('button', 'ghb-drawer-rel-external', ref)
+    chip.type = 'button'
+    chip.dataset.ref = ref
+    chip.title = `${ref}（跨仓库关联，点击在外部浏览器打开）`
+    chip.setAttribute('aria-label', `${ref}（跨仓库，在外部打开）`)
+    chip.addEventListener('click', () => {
+      const url = referenceUrl(ref)
+      if (url) openExternal(url)
+    })
+    return chip
+  }
+
+  function navigateTo(kind: 'issue' | 'pr', number: number): void {
+    if (current && current.kind === kind && current.number === number) return
+    if (current) backStack.push({ ...current })
+    forwardStack = []
+    relationsExpanded = false
+    updateNavButtons()
+    void load(targetInput(kind, number), false)
+  }
+
+  function goBack(): void {
+    if (backStack.length === 0 || !current) return
+    forwardStack.push({ ...current })
+    const previous = backStack.pop() as CurrentItem
+    relationsExpanded = false
+    updateNavButtons()
+    void load(previous, false)
+  }
+
+  function goForward(): void {
+    if (forwardStack.length === 0 || !current) return
+    backStack.push({ ...current })
+    const next = forwardStack.pop() as CurrentItem
+    relationsExpanded = false
+    updateNavButtons()
+    void load(next, false)
+  }
 
   const onKeydown = (event: KeyboardEvent): void => {
     if (event.key === 'Escape') close()
@@ -197,6 +418,12 @@ export function createDetailDrawer(
     if (!opened) return
     opened = false
     current = null
+    backStack = []
+    forwardStack = []
+    relationsExpanded = false
+    updateNavButtons()
+    relations.replaceChildren()
+    relations.hidden = true
     backdrop.hidden = true
     drawer.hidden = true
     document.removeEventListener('keydown', onKeydown)
@@ -205,6 +432,8 @@ export function createDetailDrawer(
   backdrop.addEventListener('click', (event) => {
     if (event.target === backdrop) close()
   })
+  backBtn.addEventListener('click', () => goBack())
+  forwardBtn.addEventListener('click', () => goForward())
   closeBtn.addEventListener('click', () => close())
   openBtn.addEventListener('click', () => {
     if (current?.url) openExternal(current.url)
@@ -326,6 +555,8 @@ export function createDetailDrawer(
   function paintDetail(detail: IssueDetail | PrDetail): void {
     if (detail.kind === 'pr') paintPrDetail(detail)
     else paintIssueDetail(detail)
+    if (current) paintRelations(current)
+    updateNavButtons()
   }
 
   function paintIssueDetail(detail: IssueDetail): void {
@@ -422,6 +653,8 @@ export function createDetailDrawer(
     branch.replaceChildren()
     badges.hidden = true
     badges.replaceChildren()
+    paintRelations(item)
+    updateNavButtons()
     mainCol.replaceChildren(
       element(
         'p',
@@ -473,21 +706,27 @@ export function createDetailDrawer(
     }
   }
 
+  function openFresh(item: CurrentItem): void {
+    backStack = []
+    forwardStack = []
+    relationsExpanded = false
+    updateNavButtons()
+    show()
+    void load(item, false)
+  }
+
   return {
     element: backdrop,
     cache,
     isOpen: () => opened,
     open: (issue: IssueDetailInput) => {
-      show()
-      void load({ kind: 'issue', ...issue }, false)
+      openFresh({ kind: 'issue', ...issue })
     },
     openIssue: (issue: IssueDetailInput) => {
-      show()
-      void load({ kind: 'issue', ...issue }, false)
+      openFresh({ kind: 'issue', ...issue })
     },
     openPr: (pr: PrDetailInput) => {
-      show()
-      void load({ kind: 'pr', ...pr }, false)
+      openFresh({ kind: 'pr', ...pr })
     },
     close
   }
