@@ -3197,6 +3197,132 @@ export const STYLES = `
     white-space: nowrap;
   }
 
+  /* --- 抽屉评论与 PR 评审写操作 --- */
+
+  .ghb-comment-input,
+  .ghb-review-body {
+    width: 100%;
+    min-height: 64px;
+    padding: 8px 10px;
+    border: 1px solid var(--ghb-line);
+    border-radius: 8px;
+    background: var(--ghb-surface);
+    color: ${FOREGROUND};
+    font: inherit;
+    font-size: 12px;
+    resize: vertical;
+  }
+
+  .ghb-comment-input:focus,
+  .ghb-review-body:focus {
+    outline: 2px solid var(--ghb-ring);
+    outline-offset: 0;
+    border-color: var(--ghb-accent-border);
+  }
+
+  .ghb-comment-actions {
+    display: flex;
+    justify-content: flex-end;
+    margin-top: 8px;
+  }
+
+  .ghb-comment-submit,
+  .ghb-review-submit {
+    padding: 4px 14px;
+    border: 1px solid var(--ghb-accent-border);
+    border-radius: 6px;
+    background: var(--ghb-accent-bg);
+    color: var(--ghb-accent);
+    font: inherit;
+    font-size: 12px;
+    cursor: pointer;
+  }
+
+  .ghb-comment-submit:hover:not(:disabled),
+  .ghb-review-submit:hover:not(:disabled) {
+    background: var(--ghb-accent-bg-hover);
+  }
+
+  .ghb-comment-submit:disabled,
+  .ghb-review-submit:disabled {
+    cursor: default;
+    opacity: 0.6;
+  }
+
+  .ghb-review-form {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .ghb-review-options {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 14px;
+  }
+
+  .ghb-review-choice {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 12px;
+    cursor: pointer;
+  }
+
+  .ghb-review-choice-disabled {
+    color: var(--ghb-muted);
+    cursor: not-allowed;
+  }
+
+  .ghb-review-blocked {
+    margin: 0;
+    padding: 6px 8px;
+    border: 1px solid var(--ghb-warn-border);
+    border-radius: 8px;
+    background: var(--ghb-warn-bg-soft);
+    color: var(--ghb-warn);
+    font-size: 11px;
+  }
+
+  .ghb-mutation-error {
+    margin-top: 8px;
+    padding: 8px 10px;
+    border: 1px solid var(--ghb-error-border);
+    border-radius: 8px;
+    background: var(--ghb-error-bg);
+  }
+
+  .ghb-mutation-error[hidden] {
+    display: none;
+  }
+
+  .ghb-mutation-error-text {
+    margin: 0 0 6px;
+    color: var(--ghb-error);
+    font-size: 12px;
+  }
+
+  .ghb-mutation-error-hint {
+    margin: 0 0 8px;
+    color: var(--ghb-muted);
+    font-size: 11px;
+  }
+
+  .ghb-mutation-open {
+    padding: 3px 10px;
+    border: 1px solid var(--ghb-line);
+    border-radius: 6px;
+    background: rgba(127, 127, 127, 0.08);
+    color: ${FOREGROUND};
+    font: inherit;
+    font-size: 11px;
+    cursor: pointer;
+  }
+
+  .ghb-mutation-open:hover {
+    background: rgba(127, 127, 127, 0.16);
+  }
+
   /* --- 抽屉 Markdown --- */
 
   .ghb-drawer-md .ghb-md-heading {

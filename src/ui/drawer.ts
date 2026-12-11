@@ -1,5 +1,12 @@
 import { element } from './dom.ts'
 import type { BoardModel } from '../worker/model.ts'
+import {
+  createCommentBox,
+  createReviewPanel,
+  type AddCommentFn,
+  type SubmitReviewFn,
+  type SubmittedBadgeState
+} from './drawer-mutations.ts'
 import type { Label } from '../worker/model.ts'
 import type { IssueDetail, PrDetail } from '../worker/detail.ts'
 import { renderPrFilesSection, type PrFilesPageResult } from './pr-files.ts'
@@ -27,6 +34,13 @@ export type PrDrawerFetchResult =
   | { ok: true; detail: PrDetail }
   | { ok: false; error: { code: string; message: string } }
 
+export type DrawerMutationResults = {
+  addComment: { ok: true } | { ok: false; error: { code: string; message: string } }
+  submitReview:
+    | { ok: true; reviewState: SubmittedBadgeState }
+    | { ok: false; error: { code: string; message: string } }
+}
+
 export type DrawerDeps = {
   /** Defaults to `orca.plugin.request('board.getIssueDetail', …)`; injected in tests. */
   fetchDetail?: (number: number, refresh: boolean) => Promise<DrawerFetchResult>
@@ -34,6 +48,12 @@ export type DrawerDeps = {
   fetchPrDetail?: (number: number, refresh: boolean) => Promise<PrDrawerFetchResult>
   /** Defaults to `orca.plugin.request('board.getPrFiles', …)`; injected in tests. */
   fetchPrFiles?: (number: number, page: number) => Promise<PrFilesPageResult>
+  /** Defaults to `orca.plugin.request('board.addComment', …)`; injected in tests. */
+  addComment?: AddCommentFn
+  /** Defaults to `orca.plugin.request('board.submitPrReview', …)`; injected in tests. */
+  submitReview?: SubmitReviewFn
+  /** Called after a review lands so the board can sync the PR review badge. */
+  onPrReviewSynced?: (number: number, reviewState: SubmittedBadgeState) => void
   /** Defaults to `orca.shell.openExternal`; injected in tests. */
   openExternal?: (url: string) => void
   /** Board model the header relations bar reads; the board wires the live model. */
@@ -148,6 +168,43 @@ export function createDetailDrawer(
         number,
         page
       }) as Promise<PrFilesPageResult>)
+  /** The worker resolves the target repo itself, but passing it keeps mutations precise. */
+  const repoOf = (): { owner?: string; name?: string } => {
+    const prefix = cacheKeyPrefix()
+    const slash = prefix.indexOf('/')
+    if (slash <= 0 || slash === prefix.length - 1) return {}
+    const owner = prefix.slice(0, slash)
+    const name = prefix.slice(slash + 1)
+    if (!owner || !name || owner === 'unknown' || name === 'unknown') return {}
+    return { owner, name }
+  }
+  const addComment: AddCommentFn =
+    deps.addComment ??
+    (async (kind, number, body) => {
+      const result = (await orca.plugin.request('board.addComment', {
+        ...repoOf(),
+        kind,
+        number,
+        body
+      })) as DrawerMutationResults['addComment']
+      return result.ok
+        ? { ok: true as const }
+        : { ok: false as const, error: { code: result.error.code, message: result.error.message } }
+    })
+  const submitReview: SubmitReviewFn =
+    deps.submitReview ??
+    (async (number, event, body) => {
+      const result = (await orca.plugin.request('board.submitPrReview', {
+        ...repoOf(),
+        number,
+        event,
+        body
+      })) as DrawerMutationResults['submitReview']
+      return result.ok
+        ? { ok: true as const, reviewState: result.reviewState }
+        : { ok: false as const, error: { code: result.error.code, message: result.error.message } }
+    })
+  const onPrReviewSynced = deps.onPrReviewSynced
 
   const cache = new Map<string, IssueDetail | PrDetail>()
   const keyOf = (kind: 'issue' | 'pr', number: number): string =>
@@ -591,6 +648,20 @@ export function createDetailDrawer(
     // The side column keeps metadata within reach while the body scrolls.
     if (detail.author) sideCol.append(paintMetaLine(`作者：${detail.author}`))
     paintIssueTimeline(sideCol, detail)
+    const item: CurrentItem = { kind: 'issue', number: detail.number, title: detail.title, url: detail.url }
+    sideCol.append(
+      createCommentBox({
+        kind: 'issue',
+        number: detail.number,
+        getUrl: () => current?.url ?? detail.url,
+        addComment,
+        openExternal,
+        onSuccess: () => {
+          cache.delete(keyOf('issue', detail.number))
+          if (current) void load(item, true)
+        }
+      })
+    )
   }
 
   function paintPrDetail(detail: PrDetail): void {
@@ -641,11 +712,25 @@ export function createDetailDrawer(
       )
     )
 
-    // Right column stays sticky: review form placeholder (#45) above the timeline.
+    // Right column stays sticky: the PR 评审 form above the discussion timeline.
+    const item: CurrentItem = { kind: 'pr', number: detail.number, title: detail.title, url: detail.url }
     const reviewBox = element('div', 'ghb-drawer-section ghb-drawer-review')
-    reviewBox.append(element('h3', 'ghb-drawer-section-title', '评审'))
+    reviewBox.append(element('h3', 'ghb-drawer-section-title', 'PR 评审'))
     reviewBox.append(
-      element('p', 'ghb-drawer-empty', '提交评审表单在后续任务中接入，这里预留操作位置。')
+      createReviewPanel({
+        number: detail.number,
+        author: detail.author,
+        viewerLogin: detail.viewerLogin,
+        state: detail.state,
+        getUrl: () => current?.url ?? detail.url,
+        submitReview,
+        openExternal,
+        onSuccess: (reviewState) => {
+          cache.delete(keyOf('pr', detail.number))
+          onPrReviewSynced?.(detail.number, reviewState)
+          if (current) void load(item, true)
+        }
+      })
     )
     sideCol.append(reviewBox)
 
@@ -665,6 +750,19 @@ export function createDetailDrawer(
       }
     }
     sideCol.append(timelineBox)
+    sideCol.append(
+      createCommentBox({
+        kind: 'pr',
+        number: detail.number,
+        getUrl: () => current?.url ?? detail.url,
+        addComment,
+        openExternal,
+        onSuccess: () => {
+          cache.delete(keyOf('pr', detail.number))
+          if (current) void load(item, true)
+        }
+      })
+    )
   }
 
   function paintLoading(item: CurrentItem): void {
