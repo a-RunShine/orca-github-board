@@ -2857,6 +2857,241 @@ export const STYLES = `
     font-size: 9px;
   }
 
+  /* --- Issue 详情抽屉 (read-only skeleton) --- */
+
+  .ghb-drawer-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 60;
+    background: rgba(15, 23, 32, 0.32);
+  }
+
+  .ghb-drawer-backdrop[hidden] {
+    display: none;
+  }
+
+  .ghb-drawer {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    display: flex;
+    flex-direction: column;
+    width: min(560px, 92%);
+    border-left: 1px solid var(--ghb-line);
+    background: var(--ghb-surface);
+    box-shadow: -8px 0 28px var(--ghb-shadow);
+  }
+
+  .ghb-drawer[hidden] {
+    display: none;
+  }
+
+  .ghb-drawer-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: 12px 14px;
+    border-bottom: 1px solid var(--ghb-line-soft);
+  }
+
+  .ghb-drawer-title {
+    flex: 1 1 100%;
+    margin: 0;
+    font-size: 14px;
+    font-weight: 600;
+    color: ${FOREGROUND};
+  }
+
+  .ghb-drawer-meta {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .ghb-drawer-labels {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 3px 10px;
+  }
+
+  .ghb-drawer-no-labels {
+    font-size: 11px;
+    color: var(--ghb-muted);
+  }
+
+  .ghb-drawer-actions {
+    display: flex;
+    gap: 6px;
+    margin-left: auto;
+  }
+
+  .ghb-drawer-refresh,
+  .ghb-drawer-open,
+  .ghb-drawer-close {
+    padding: 3px 10px;
+    border: 1px solid var(--ghb-line);
+    border-radius: 6px;
+    background: rgba(127, 127, 127, 0.08);
+    color: ${FOREGROUND};
+    font: inherit;
+    font-size: 11px;
+    cursor: pointer;
+  }
+
+  .ghb-drawer-refresh:hover:not(:disabled),
+  .ghb-drawer-open:hover,
+  .ghb-drawer-close:hover {
+    background: rgba(127, 127, 127, 0.16);
+  }
+
+  .ghb-drawer-refresh:disabled {
+    cursor: default;
+    opacity: 0.6;
+  }
+
+  .ghb-drawer-body {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    padding: 14px 16px 24px;
+  }
+
+  .ghb-drawer-state {
+    margin: 0 0 10px;
+    font-size: 11px;
+    color: var(--ghb-muted);
+  }
+
+  .ghb-drawer-section {
+    margin-bottom: 16px;
+  }
+
+  .ghb-drawer-section-title {
+    margin: 0 0 8px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--ghb-muted);
+  }
+
+  .ghb-drawer-loading,
+  .ghb-drawer-empty {
+    margin: 0;
+    font-size: 12px;
+    color: var(--ghb-muted);
+  }
+
+  .ghb-drawer-error {
+    margin: 0 0 6px;
+    padding: 8px 10px;
+    border: 1px solid var(--ghb-error-border);
+    border-radius: 8px;
+    background: var(--ghb-error-bg);
+    color: var(--ghb-error);
+    font-size: 12px;
+  }
+
+  .ghb-drawer-hint {
+    margin: 0;
+    font-size: 11px;
+    color: var(--ghb-muted);
+  }
+
+  .ghb-drawer-comment {
+    margin-bottom: 10px;
+    padding: 8px 10px;
+    border: 1px solid var(--ghb-line-soft);
+    border-radius: 8px;
+  }
+
+  .ghb-drawer-comment-head {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    margin-bottom: 6px;
+  }
+
+  .ghb-drawer-comment-author {
+    font-size: 12px;
+    font-weight: 600;
+  }
+
+  .ghb-drawer-comment-time {
+    font-size: 10px;
+    color: var(--ghb-muted);
+  }
+
+  /* --- 抽屉 Markdown --- */
+
+  .ghb-drawer-md .ghb-md-heading {
+    margin: 10px 0 6px;
+    font-weight: 600;
+    color: ${FOREGROUND};
+  }
+
+  .ghb-drawer-md h1.ghb-md-heading { font-size: 15px; }
+  .ghb-drawer-md h2.ghb-md-heading { font-size: 14px; }
+  .ghb-drawer-md h3.ghb-md-heading,
+  .ghb-drawer-md h4.ghb-md-heading,
+  .ghb-drawer-md h5.ghb-md-heading,
+  .ghb-drawer-md h6.ghb-md-heading { font-size: 13px; }
+
+  .ghb-drawer-md .ghb-md-text {
+    margin: 0 0 8px;
+    font-size: 12.5px;
+    line-height: 1.6;
+    word-break: break-word;
+  }
+
+  .ghb-drawer-md .ghb-md-empty {
+    margin: 0;
+    font-size: 12px;
+    color: var(--ghb-muted);
+  }
+
+  .ghb-drawer-md .ghb-md-list {
+    margin: 0 0 8px;
+    padding-left: 20px;
+    font-size: 12.5px;
+    line-height: 1.6;
+  }
+
+  .ghb-drawer-md .ghb-md-item {
+    margin: 2px 0;
+  }
+
+  .ghb-drawer-md .ghb-md-checkbox {
+    margin-right: 6px;
+    accent-color: var(--ghb-ok-strong);
+  }
+
+  .ghb-drawer-md .ghb-md-code {
+    margin: 0 0 8px;
+    padding: 8px 10px;
+    overflow: auto;
+    border: 1px solid var(--ghb-line-soft);
+    border-radius: 6px;
+    background: rgba(127, 127, 127, 0.08);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 11px;
+    line-height: 1.5;
+    white-space: pre;
+  }
+
+  .ghb-drawer-md .ghb-md-inline-code {
+    padding: 1px 4px;
+    border-radius: 4px;
+    background: rgba(127, 127, 127, 0.14);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 11px;
+  }
+
+  .ghb-drawer-md .ghb-md-link {
+    color: var(--ghb-accent-3);
+    text-decoration: underline;
+    word-break: break-all;
+  }
+
 `
 
 /** Paints the frame background/foreground and installs the inline stylesheet. */

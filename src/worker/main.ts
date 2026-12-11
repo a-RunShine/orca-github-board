@@ -17,6 +17,7 @@ import { resolveToken } from './auth.ts'
 import { buildModel } from './build.ts'
 import { cacheMode, cacheTtlMs, isFresh, readCache, writeCache } from './cache.ts'
 import { demoModel, isDemoVariant, type DemoVariant } from './demo.ts'
+import { fetchIssueDetail, type IssueDetail } from './detail.ts'
 import { messageOf } from './errors.ts'
 import { fetchGitHubData } from './github.ts'
 import { createLocalWatcher } from './local-watcher.ts'
@@ -33,6 +34,13 @@ const POINTER_RELATIVE_PATH = join('.orca', 'board.ghboard')
 const POINTER_CONTENT = '{"orcaGithubBoard":1}\n'
 
 type OpenResult = { ok: true; path: string } | { ok: false; error: BoardError }
+
+/** Session-memory cache for on-demand issue details, keyed by repo + kind + number. */
+const issueDetailCache = new Map<string, IssueDetail>()
+
+function issueDetailKey(owner: string, name: string, number: number): string {
+  return `${owner}/${name}#issue-${number}`
+}
 
 export default function activate(orca: OrcaWorkerApi): void {
   const localWatcher = createLocalWatcher({
@@ -153,6 +161,44 @@ export default function activate(orca: OrcaWorkerApi): void {
         error: { code: 'unknown', message: `读取看板数据失败：${messageOf(error)}` }
       }
     }
+  })
+
+  orca.panels.handle('board.getIssueDetail', async (input, context) => {
+    const number = typeof input?.number === 'number' ? input.number : NaN
+    if (!Number.isInteger(number) || number <= 0) {
+      return {
+        ok: false,
+        error: { code: 'unknown', message: '无效的 issue 编号。' }
+      }
+    }
+
+    let repo = null as { owner: string; name: string; url: string } | null
+    const owner = input?.owner?.trim() || ''
+    const name = input?.name?.trim() || ''
+    if (owner && name) {
+      repo = { owner, name, url: `https://github.com/${owner}/${name}` }
+    } else {
+      const resolved = await resolveTargetRepo(orca)
+      if (!resolved.ok) return resolved
+      repo = resolved.repo
+    }
+
+    const key = issueDetailKey(repo.owner, repo.name, number)
+    if (input?.refresh !== true) {
+      const cached = issueDetailCache.get(key)
+      if (cached) return { ok: true, detail: cached }
+    }
+
+    const auth = await resolveToken(orca)
+    if (!auth.ok) return auth
+
+    const fetched = await fetchIssueDetail(
+      { repo, token: auth.token, number, signal: context?.signal },
+      {}
+    )
+    if (!fetched.ok) return fetched
+    issueDetailCache.set(key, fetched.detail)
+    return { ok: true, detail: fetched.detail }
   })
 
   orca.panels.handle('board.setDemo', async (input) => {
