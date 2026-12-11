@@ -45,6 +45,51 @@ declare module 'orca' {
           }
         | { ok: false; error: { code: string; message: string; retryAfterMs?: number } }
     }
+    'board.getPrDetail': {
+      input: { owner?: string; name?: string; number: number; refresh?: boolean }
+      output:
+        | {
+            ok: true
+            detail: {
+              kind: 'pr'
+              number: number
+              title: string
+              url: string
+              state: 'open' | 'closed' | 'merged'
+              body: string
+              author: string | null
+              assignees: { login: string; name: string | null }[]
+              labels: { name: string; color: string }[]
+              headRef: string
+              baseRef: string
+              draft: boolean
+              merged: boolean
+              reviewDecision: 'APPROVED' | 'CHANGES_REQUESTED' | 'REVIEW_REQUIRED' | null
+              reviewState: 'none' | 'pending' | 'approved' | 'changes_requested'
+              comments: { author: string; body: string; url: string; createdAt: string }[]
+              reviews: {
+                author: string
+                body: string
+                url: string
+                createdAt: string
+                state: 'APPROVED' | 'CHANGES_REQUESTED' | 'COMMENTED' | 'DISMISSED' | 'PENDING'
+              }[]
+              timeline: (
+                | { kind: 'comment'; author: string; body: string; url: string; createdAt: string }
+                | {
+                    kind: 'review'
+                    author: string
+                    body: string
+                    url: string
+                    createdAt: string
+                    state: 'APPROVED' | 'CHANGES_REQUESTED' | 'COMMENTED' | 'DISMISSED' | 'PENDING'
+                  }
+              )[]
+              updatedAt: string
+            }
+          }
+        | { ok: false; error: { code: string; message: string; retryAfterMs?: number } }
+    }
     'board.listRepos': {
       output: {
         repos: { owner: string; name: string; path: string; displayName: string }[]

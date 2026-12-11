@@ -2899,6 +2899,8 @@ export const STYLES = `
   .ghb-drawer-title {
     flex: 1 1 100%;
     margin: 0;
+    min-width: 0;
+    overflow-wrap: anywhere;
     font-size: 14px;
     font-weight: 600;
     color: ${FOREGROUND};
@@ -2953,7 +2955,9 @@ export const STYLES = `
   .ghb-drawer-body {
     flex: 1;
     min-height: 0;
+    min-width: 0;
     overflow: auto;
+    overflow-x: hidden;
     padding: 14px 16px 24px;
   }
 
@@ -3019,6 +3023,178 @@ export const STYLES = `
   .ghb-drawer-comment-time {
     font-size: 10px;
     color: var(--ghb-muted);
+  }
+
+  /* --- PR 详情抽屉 Variant B 双栏分屏工作台 --- */
+
+  /* The panel surface is a narrow sidebar: the drawer covers it edge to edge. */
+  .ghb-drawer[data-surface="panel"] {
+    width: 100%;
+    border-left: 0;
+  }
+
+  /* Wide editor surfaces get the two-column workbench with room for diffs. */
+  .ghb-drawer[data-layout="wide"] {
+    width: min(880px, 96%);
+  }
+
+  .ghb-drawer-branch {
+    flex: 1 1 100%;
+    margin: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 11px;
+    color: var(--ghb-accent-2);
+  }
+
+  .ghb-drawer-badges {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: center;
+  }
+
+  .ghb-drawer-badges[hidden] {
+    display: none;
+  }
+
+  .ghb-drawer-pr-state,
+  .ghb-drawer-review {
+    padding: 0 7px;
+    border: 1px solid var(--ghb-line);
+    border-radius: 999px;
+    font-size: 10.5px;
+    white-space: nowrap;
+  }
+
+  .ghb-drawer-pr-state[data-value="open"] {
+    color: var(--ghb-ok-strong);
+    border-color: var(--ghb-ok-border);
+  }
+
+  .ghb-drawer-pr-state[data-value="merged"] {
+    color: var(--ghb-stack);
+    border-color: var(--ghb-stack-border);
+  }
+
+  .ghb-drawer-pr-state[data-value="closed"] {
+    color: var(--ghb-danger);
+    border-color: var(--ghb-danger-border);
+  }
+
+  .ghb-drawer-review[data-value="approved"] {
+    color: var(--ghb-ok-strong);
+    border-color: var(--ghb-ok-border);
+  }
+
+  .ghb-drawer-review[data-value="pending"] {
+    color: var(--ghb-warn);
+    border-color: var(--ghb-warn-border);
+  }
+
+  .ghb-drawer-review[data-value="changes_requested"] {
+    color: var(--ghb-danger);
+    border-color: var(--ghb-danger-border);
+  }
+
+  .ghb-drawer-review[data-value="none"] {
+    color: var(--ghb-muted);
+    opacity: 0.85;
+  }
+
+  .ghb-drawer-meta-line {
+    margin: 0 0 8px;
+    font-size: 11.5px;
+    color: var(--ghb-muted);
+  }
+
+  .ghb-drawer-tabs {
+    display: none;
+    gap: 4px;
+    padding: 8px 14px 0;
+  }
+
+  .ghb-drawer[data-layout="narrow"] .ghb-drawer-tabs {
+    display: flex;
+  }
+
+  .ghb-drawer-tab {
+    padding: 3px 12px;
+    border: 1px solid var(--ghb-line);
+    border-radius: 6px;
+    background: transparent;
+    color: var(--ghb-muted);
+    font: inherit;
+    font-size: 11px;
+    cursor: pointer;
+  }
+
+  .ghb-drawer-tab[aria-selected="true"] {
+    background: var(--ghb-accent-bg);
+    border-color: var(--ghb-accent-border);
+    color: var(--ghb-accent);
+    font-weight: 600;
+  }
+
+  .ghb-drawer-tab[hidden] {
+    display: none;
+  }
+
+  .ghb-drawer-workbench {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .ghb-drawer[data-layout="wide"] .ghb-drawer-workbench {
+    display: grid;
+    grid-template-columns: minmax(0, 1.35fr) minmax(0, 0.9fr);
+    gap: 16px;
+    align-items: start;
+  }
+
+  .ghb-drawer-main,
+  .ghb-drawer-side {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  /* The right column stays within reach while a long body or diff scrolls. */
+  .ghb-drawer[data-layout="wide"] .ghb-drawer-side {
+    position: sticky;
+    top: 0;
+    max-height: calc(100vh - 120px);
+    overflow: auto;
+    overflow-x: hidden;
+  }
+
+  /* Narrow panels read one column at a time; the tabs choose which one. */
+  .ghb-drawer[data-layout="narrow"] .ghb-drawer-body[data-tab="body"] .ghb-drawer-side,
+  .ghb-drawer[data-layout="narrow"] .ghb-drawer-body[data-tab="discussion"] .ghb-drawer-main {
+    display: none;
+  }
+
+  .ghb-drawer[data-layout="narrow"] .ghb-drawer-body[data-tab="files"] .ghb-drawer-side,
+  .ghb-drawer[data-layout="narrow"]
+    .ghb-drawer-body[data-tab="files"]
+    .ghb-drawer-main
+    .ghb-drawer-section:not(.ghb-drawer-files) {
+    display: none;
+  }
+
+  .ghb-drawer[data-layout="narrow"] .ghb-drawer-workbench {
+    display: block;
+  }
+
+  .ghb-drawer-review-state {
+    flex: none;
+    padding: 0 6px;
+    border: 1px solid var(--ghb-line);
+    border-radius: 999px;
+    font-size: 10px;
+    color: var(--ghb-muted);
+    white-space: nowrap;
   }
 
   /* --- 抽屉 Markdown --- */

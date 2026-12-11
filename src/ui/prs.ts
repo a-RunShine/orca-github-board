@@ -27,6 +27,8 @@ export type PrViewOptions = {
   signal?: AbortSignal
   /** Called after the view changed its own state; the caller repaints it. */
   onChange?: () => void
+  /** Called by a row or the focus center card in GitHub mode; the board opens the PR 详情抽屉. */
+  onPrOpen?: (pr: PrNode) => void
   /** Called by a row's issue chip; the board switches to the Issue view and focuses it. */
   onIssueChip?: (number: number) => void
 }
@@ -66,7 +68,8 @@ export function renderPrView(model: BoardModel, options: PrViewOptions = {}): HT
             repaint()
           },
           // A tail issue chip jumps within the board, exactly like the tree's chips.
-          onIssueChip: options.onIssueChip
+          onIssueChip: options.onIssueChip,
+          onPrOpen: options.onPrOpen
         })
       )
       return
@@ -76,6 +79,7 @@ export function renderPrView(model: BoardModel, options: PrViewOptions = {}): HT
         surface: options.surface,
         signal: options.signal,
         onIssueChip: options.onIssueChip,
+        onPrOpen: options.onPrOpen,
         onFocus: (number) => {
           state.layout = 'focus'
           focusPr(state.focus, number)
@@ -105,6 +109,7 @@ function renderPrTree(
     signal?: AbortSignal
     onFocus?: (number: number) => void
     onIssueChip?: (number: number) => void
+    onPrOpen?: (pr: PrNode) => void
   }
 ): HTMLElement {
   const view = el('div', 'ghb-pr-tree-view')
@@ -163,7 +168,11 @@ function renderGroup(
   group: PrGroup,
   byNumber: Map<number, PrNode>,
   model: BoardModel,
-  options: { onFocus?: (number: number) => void; onIssueChip?: (number: number) => void }
+  options: {
+    onFocus?: (number: number) => void
+    onIssueChip?: (number: number) => void
+    onPrOpen?: (pr: PrNode) => void
+  }
 ): HTMLElement {
   const section = el('section', 'ghb-pr-group')
   section.dataset.kind = group.kind
@@ -190,7 +199,8 @@ function renderGroup(
         relation: prRelationHint(group, index),
         model,
         onFocus: options.onFocus,
-        onIssueChip: options.onIssueChip
+        onIssueChip: options.onIssueChip,
+        onPrOpen: options.onPrOpen
       })
     )
   })
@@ -206,6 +216,7 @@ function prRow(
     model: BoardModel
     onFocus?: (number: number) => void
     onIssueChip?: (number: number) => void
+    onPrOpen?: (pr: PrNode) => void
   }
 ): HTMLElement {
   const row = el('div', 'ghb-pr-row')
@@ -220,7 +231,14 @@ function prRow(
   )
   if (options.depth > 0) row.style.setProperty('--ghb-depth', String(options.depth))
 
-  const open = () => openExternal(node.url)
+  // GitHub rows open the in-app PR 详情抽屉; without a drawer (tests), fall back out.
+  const open = (): void => {
+    if (options.onPrOpen) {
+      options.onPrOpen(node)
+      return
+    }
+    openExternal(node.url)
+  }
   row.addEventListener('click', open)
   row.addEventListener('keydown', (event) => {
     if (event.key === 'Enter' || event.key === ' ') {

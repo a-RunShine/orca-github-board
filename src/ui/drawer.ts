@@ -1,10 +1,17 @@
 import { element } from './dom.ts'
 import type { Label } from '../worker/model.ts'
-import type { IssueDetail } from '../worker/detail.ts'
+import type { IssueDetail, PrDetail } from '../worker/detail.ts'
 import { labelChip } from './issue-shared.ts'
+import { PR_STATUS_LABELS, REVIEW_STATE_LABELS } from './labels.ts'
 import { renderMarkdown } from './markdown.ts'
 
 export type IssueDetailInput = {
+  number: number
+  title: string
+  url: string
+}
+
+export type PrDetailInput = {
   number: number
   title: string
   url: string
@@ -14,11 +21,24 @@ export type DrawerFetchResult =
   | { ok: true; detail: IssueDetail }
   | { ok: false; error: { code: string; message: string } }
 
+export type PrDrawerFetchResult =
+  | { ok: true; detail: PrDetail }
+  | { ok: false; error: { code: string; message: string } }
+
 export type DrawerDeps = {
   /** Defaults to `orca.plugin.request('board.getIssueDetail', …)`; injected in tests. */
   fetchDetail?: (number: number, refresh: boolean) => Promise<DrawerFetchResult>
+  /** Defaults to `orca.plugin.request('board.getPrDetail', …)`; injected in tests. */
+  fetchPrDetail?: (number: number, refresh: boolean) => Promise<PrDrawerFetchResult>
   /** Defaults to `orca.shell.openExternal`; injected in tests. */
   openExternal?: (url: string) => void
+}
+
+export type DrawerSurface = 'panel' | 'editor'
+
+export type DrawerOptions = {
+  /** Wide editor surfaces get the two-column workbench; narrow panels get one column. */
+  surface?: DrawerSurface
 }
 
 export type IssueDrawer = {
@@ -30,38 +50,96 @@ export type IssueDrawer = {
   cache: Map<string, IssueDetail>
 }
 
+export type DetailItemInput = IssueDetailInput & { kind?: 'issue' | 'pr' }
+
+export type DetailDrawer = {
+  element: HTMLElement
+  open: (issue: IssueDetailInput) => void
+  openIssue: (issue: IssueDetailInput) => void
+  openPr: (pr: PrDetailInput) => void
+  close: () => void
+  isOpen: () => boolean
+  /** Session-memory cache keyed by repo + kind + number; refresh bypasses it. */
+  cache: Map<string, IssueDetail | PrDetail>
+}
+
+type CurrentItem = { kind: 'issue' | 'pr'; number: number; title: string; url: string }
+
+const WIDE_BODY_WIDTH = 900
+/** A panel is narrow by nature; only a very wide frame earns it the workbench. */
+const PANEL_WIDE_WIDTH = 1100
+
+function resolveLayout(surface: DrawerSurface): 'wide' | 'narrow' {
+  if (typeof document === 'undefined' || !document.body) {
+    return surface === 'editor' ? 'wide' : 'narrow'
+  }
+  const width = document.body.clientWidth
+  if (!width || width <= 0) return surface === 'editor' ? 'wide' : 'narrow'
+  if (surface === 'panel') return width >= PANEL_WIDE_WIDTH ? 'wide' : 'narrow'
+  return width >= WIDE_BODY_WIDTH ? 'wide' : 'narrow'
+}
+
+function prStateText(detail: PrDetail): string {
+  if (detail.state === 'merged' || detail.merged) return '已合并'
+  if (detail.state === 'closed') return '已关闭'
+  if (detail.draft) return PR_STATUS_LABELS.draft
+  return '开放中'
+}
+
 /**
- * The read-only Issue 详情抽屉 skeleton: header (title, labels, 刷新 /
- * 在 GitHub 打开 / close), safe Markdown body and discussion comments.
+ * The read-only Issue/PR 详情抽屉: header (title, labels, 刷新 /
+ * 在 GitHub 打开 / close), safe Markdown body and discussion timeline.
+ * Wide editor surfaces render the Variant B two-column workbench
+ * (left: 正文 + PR 改动文件占位; right sticky: 讨论 + 评审占位);
+ * narrow panels collapse to a single column with 正文/讨论 tabs.
  * Github rows open it; local `.scratch/` rows never reach it.
  */
-export function createIssueDrawer(cacheKeyPrefix: () => string, deps: DrawerDeps = {}): IssueDrawer {
-  const fetchDetail =
+export function createDetailDrawer(
+  cacheKeyPrefix: () => string,
+  deps: DrawerDeps = {},
+  options: DrawerOptions = {}
+): DetailDrawer {
+  const surface: DrawerSurface = options.surface ?? 'editor'
+  const fetchIssue =
     deps.fetchDetail ??
     ((number: number, refresh: boolean) =>
       orca.plugin.request('board.getIssueDetail', {
         number,
         ...(refresh ? { refresh: true } : {})
       }) as Promise<DrawerFetchResult>)
+  const fetchPr =
+    deps.fetchPrDetail ??
+    ((number: number, refresh: boolean) =>
+      orca.plugin.request('board.getPrDetail', {
+        number,
+        ...(refresh ? { refresh: true } : {})
+      }) as Promise<PrDrawerFetchResult>)
   const openExternal =
     deps.openExternal ??
     ((url: string) => {
       void orca.shell?.openExternal(url)
     })
 
-  const cache = new Map<string, IssueDetail>()
-  const keyOf = (number: number): string => `${cacheKeyPrefix()}#issue-${number}`
+  const cache = new Map<string, IssueDetail | PrDetail>()
+  const keyOf = (kind: 'issue' | 'pr', number: number): string =>
+    `${cacheKeyPrefix()}#${kind}-${number}`
 
   const backdrop = element('div', 'ghb-drawer-backdrop')
   backdrop.hidden = true
   const drawer = element('aside', 'ghb-drawer')
   drawer.setAttribute('role', 'dialog')
   drawer.setAttribute('aria-label', 'Issue 详情')
+  drawer.dataset.surface = surface
+  drawer.dataset.layout = resolveLayout(surface)
   drawer.hidden = true
   backdrop.append(drawer)
 
   const header = element('div', 'ghb-drawer-head')
   const title = element('h2', 'ghb-drawer-title', '')
+  const branch = element('p', 'ghb-drawer-branch')
+  branch.hidden = true
+  const badges = element('div', 'ghb-drawer-badges')
+  badges.hidden = true
   const meta = element('div', 'ghb-drawer-meta')
   const actions = element('div', 'ghb-drawer-actions')
   const refreshBtn = element('button', 'ghb-drawer-refresh', '刷新')
@@ -75,12 +153,34 @@ export function createIssueDrawer(cacheKeyPrefix: () => string, deps: DrawerDeps
   closeBtn.setAttribute('aria-label', '关闭详情抽屉')
   closeBtn.title = '关闭（Esc）'
   actions.append(refreshBtn, openBtn, closeBtn)
-  header.append(title, meta, actions)
-  const body = element('div', 'ghb-drawer-body')
-  drawer.append(header, body)
+  header.append(title, branch, badges, meta, actions)
 
-  let current: IssueDetailInput | null = null
+  const tabs = element('div', 'ghb-drawer-tabs')
+  tabs.setAttribute('role', 'tablist')
+  tabs.setAttribute('aria-label', '详情视图切换')
+  const bodyTab = element('button', 'ghb-drawer-tab', '正文')
+  bodyTab.type = 'button'
+  bodyTab.setAttribute('role', 'tab')
+  const discussionTab = element('button', 'ghb-drawer-tab', '讨论')
+  discussionTab.type = 'button'
+  discussionTab.setAttribute('role', 'tab')
+  const filesTab = element('button', 'ghb-drawer-tab', '改动文件')
+  filesTab.type = 'button'
+  filesTab.setAttribute('role', 'tab')
+  filesTab.hidden = true
+  tabs.append(bodyTab, discussionTab, filesTab)
+
+  const body = element('div', 'ghb-drawer-body')
+  const workbench = element('div', 'ghb-drawer-workbench')
+  const mainCol = element('div', 'ghb-drawer-main')
+  const sideCol = element('div', 'ghb-drawer-side')
+  workbench.append(mainCol, sideCol)
+  body.append(workbench)
+  drawer.append(header, tabs, body)
+
+  let current: CurrentItem | null = null
   let opened = false
+  let tab: 'body' | 'discussion' | 'files' = 'body'
 
   const onKeydown = (event: KeyboardEvent): void => {
     if (event.key === 'Escape') close()
@@ -113,6 +213,42 @@ export function createIssueDrawer(cacheKeyPrefix: () => string, deps: DrawerDeps
     if (current) void load(current, true)
   })
 
+  bodyTab.addEventListener('click', () => setTab('body'))
+  discussionTab.addEventListener('click', () => setTab('discussion'))
+  filesTab.addEventListener('click', () => setTab('files'))
+
+  function setTab(next: 'body' | 'discussion' | 'files'): void {
+    tab = next
+    body.dataset.tab = next
+    for (const [button, name] of [
+      [bodyTab, 'body'],
+      [discussionTab, 'discussion'],
+      [filesTab, 'files']
+    ] as const) {
+      button.setAttribute('aria-selected', name === next ? 'true' : 'false')
+    }
+  }
+  setTab('body')
+
+  /** Follows the frame width so resizing flips between workbench and single column. */
+  function observeLayout(): void {
+    const apply = (): void => {
+      if (!drawer.isConnected && backdrop.hidden) return
+      const next = resolveLayout(surface)
+      if (drawer.dataset.layout !== next) drawer.dataset.layout = next
+    }
+    if (typeof ResizeObserver === 'function' && typeof document !== 'undefined') {
+      try {
+        const observer = new ResizeObserver(() => apply())
+        observer.observe(document.body)
+      } catch {
+        // The test DOM has no real observer; the initial layout still applies.
+      }
+    }
+    apply()
+  }
+  observeLayout()
+
   function paintLabels(labels: Label[]): void {
     meta.replaceChildren()
     if (labels.length === 0) {
@@ -125,27 +261,20 @@ export function createIssueDrawer(cacheKeyPrefix: () => string, deps: DrawerDeps
     meta.append(wrap)
   }
 
-  function paintDetail(detail: IssueDetail): void {
-    current = { number: detail.number, title: detail.title, url: detail.url }
-    title.textContent = `#${detail.number} ${detail.title}`
-    drawer.setAttribute('aria-label', `Issue #${detail.number} ${detail.title} 详情`)
-    paintLabels(detail.labels)
+  function paintStateLine(text: string): HTMLElement {
+    return element('p', 'ghb-drawer-state', text)
+  }
 
-    body.replaceChildren()
-    const stateLine = element(
-      'p',
-      'ghb-drawer-state',
-      detail.state === 'closed' ? '已关闭' : '开放中'
-    )
-    body.append(stateLine)
+  function paintBodyMarkdown(container: HTMLElement, markdown: string): void {
+    const box = element('div', 'ghb-drawer-section')
+    box.append(element('h3', 'ghb-drawer-section-title', '正文'))
+    const content = element('div', 'ghb-drawer-md')
+    renderMarkdown(content, markdown)
+    box.append(content)
+    container.append(box)
+  }
 
-    const bodyBox = element('div', 'ghb-drawer-section')
-    bodyBox.append(element('h3', 'ghb-drawer-section-title', '正文'))
-    const bodyContent = element('div', 'ghb-drawer-md')
-    renderMarkdown(bodyContent, detail.body)
-    bodyBox.append(bodyContent)
-    body.append(bodyBox)
-
+  function paintIssueTimeline(container: HTMLElement, detail: IssueDetail): void {
     const commentsBox = element('div', 'ghb-drawer-section')
     commentsBox.append(
       element('h3', 'ghb-drawer-section-title', `讨论（${detail.comments.length}）`)
@@ -154,60 +283,191 @@ export function createIssueDrawer(cacheKeyPrefix: () => string, deps: DrawerDeps
       commentsBox.append(element('p', 'ghb-drawer-empty', '暂无评论'))
     } else {
       for (const comment of detail.comments) {
-        const card = element('div', 'ghb-drawer-comment')
-        const head = element('div', 'ghb-drawer-comment-head')
-        head.append(
-          element('span', 'ghb-drawer-comment-author', comment.author),
-          element('span', 'ghb-drawer-comment-time', formatTime(comment.createdAt))
-        )
-        const content = element('div', 'ghb-drawer-md')
-        renderMarkdown(content, comment.body)
-        card.append(head, content)
-        commentsBox.append(card)
+        commentsBox.append(commentCard(comment.author, comment.body, comment.createdAt))
       }
     }
-    body.append(commentsBox)
+    container.append(commentsBox)
   }
 
-  function paintLoading(issue: IssueDetailInput): void {
-    title.textContent = `#${issue.number} ${issue.title}`
-    body.replaceChildren(element('p', 'ghb-drawer-loading', '正在读取 issue 详情…'))
+  function commentCard(author: string, markdown: string, createdAt: string): HTMLElement {
+    const card = element('div', 'ghb-drawer-comment')
+    const head = element('div', 'ghb-drawer-comment-head')
+    head.append(
+      element('span', 'ghb-drawer-comment-author', author),
+      element('span', 'ghb-drawer-comment-time', formatTime(createdAt))
+    )
+    const content = element('div', 'ghb-drawer-md')
+    renderMarkdown(content, markdown)
+    card.append(head, content)
+    return card
   }
 
-  function paintError(issue: IssueDetailInput, message: string): void {
-    title.textContent = `#${issue.number} ${issue.title}`
-    body.replaceChildren()
-    body.append(
+  function reviewCard(
+    review: { author: string; body: string; createdAt: string; state: string },
+    label: string
+  ): HTMLElement {
+    const card = element('div', 'ghb-drawer-comment ghb-drawer-review-card')
+    const head = element('div', 'ghb-drawer-comment-head')
+    head.append(
+      element('span', 'ghb-drawer-comment-author', review.author),
+      element('span', 'ghb-drawer-review-state', label),
+      element('span', 'ghb-drawer-comment-time', formatTime(review.createdAt))
+    )
+    const content = element('div', 'ghb-drawer-md')
+    renderMarkdown(content, review.body ? review.body : '（无评审说明）')
+    card.append(head, content)
+    return card
+  }
+
+  function paintMetaLine(text: string): HTMLElement {
+    return element('p', 'ghb-drawer-meta-line', text)
+  }
+
+  function paintDetail(detail: IssueDetail | PrDetail): void {
+    if (detail.kind === 'pr') paintPrDetail(detail)
+    else paintIssueDetail(detail)
+  }
+
+  function paintIssueDetail(detail: IssueDetail): void {
+    current = { kind: 'issue', number: detail.number, title: detail.title, url: detail.url }
+    drawer.dataset.kind = 'issue'
+    filesTab.hidden = true
+    if (tab === 'files') setTab('body')
+    title.textContent = `#${detail.number} ${detail.title}`
+    drawer.setAttribute('aria-label', `Issue #${detail.number} ${detail.title} 详情`)
+    branch.hidden = true
+    branch.replaceChildren()
+    badges.hidden = true
+    badges.replaceChildren()
+    paintLabels(detail.labels)
+
+    mainCol.replaceChildren()
+    sideCol.replaceChildren()
+    mainCol.append(paintStateLine(detail.state === 'closed' ? '已关闭' : '开放中'))
+    if (detail.author) mainCol.append(paintMetaLine(`作者：${detail.author}`))
+    paintBodyMarkdown(mainCol, detail.body)
+
+    // The side column keeps metadata within reach while the body scrolls.
+    if (detail.author) sideCol.append(paintMetaLine(`作者：${detail.author}`))
+    paintIssueTimeline(sideCol, detail)
+  }
+
+  function paintPrDetail(detail: PrDetail): void {
+    current = { kind: 'pr', number: detail.number, title: detail.title, url: detail.url }
+    drawer.dataset.kind = 'pr'
+    filesTab.hidden = false
+    title.textContent = `#${detail.number} ${detail.title}`
+    drawer.setAttribute('aria-label', `PR #${detail.number} ${detail.title} 详情`)
+    branch.hidden = false
+    branch.replaceChildren()
+    const head = detail.headRef || '（未知分支）'
+    const base = detail.baseRef || '（未知分支）'
+    branch.textContent = `${head} → ${base}`
+    branch.title = `从 ${head} 合入 ${base}`
+
+    badges.hidden = false
+    badges.replaceChildren()
+    const stateBadge = element('span', 'ghb-drawer-pr-state', prStateText(detail))
+    stateBadge.dataset.value = detail.state
+    const reviewBadge = element('span', 'ghb-drawer-review', REVIEW_STATE_LABELS[detail.reviewState])
+    reviewBadge.dataset.value = detail.reviewState
+    reviewBadge.title = 'PR 评审状态'
+    badges.append(stateBadge, reviewBadge)
+
+    paintLabels(detail.labels)
+
+    mainCol.replaceChildren()
+    sideCol.replaceChildren()
+    if (detail.author) mainCol.append(paintMetaLine(`作者：${detail.author}`))
+    paintBodyMarkdown(mainCol, detail.body)
+
+    // Left column reserves the changed-files area (#44 plugs the real diff here).
+    const filesBox = element('div', 'ghb-drawer-section ghb-drawer-files')
+    filesBox.append(element('h3', 'ghb-drawer-section-title', '改动文件'))
+    filesBox.append(
+      element('p', 'ghb-drawer-empty', '改动文件列表与 Diff 在后续任务中接入，这里预留展示位置。')
+    )
+    mainCol.append(filesBox)
+
+    // Right column stays sticky: review form placeholder (#45) above the timeline.
+    const reviewBox = element('div', 'ghb-drawer-section ghb-drawer-review')
+    reviewBox.append(element('h3', 'ghb-drawer-section-title', '评审'))
+    reviewBox.append(
+      element('p', 'ghb-drawer-empty', '提交评审表单在后续任务中接入，这里预留操作位置。')
+    )
+    sideCol.append(reviewBox)
+
+    const timelineBox = element('div', 'ghb-drawer-section')
+    timelineBox.append(
+      element('h3', 'ghb-drawer-section-title', `讨论（${detail.timeline.length}）`)
+    )
+    if (detail.timeline.length === 0) {
+      timelineBox.append(element('p', 'ghb-drawer-empty', '暂无评论'))
+    } else {
+      for (const entry of detail.timeline) {
+        if (entry.kind === 'review') {
+          timelineBox.append(reviewCard(entry, reviewLabelOf(entry.state)))
+        } else {
+          timelineBox.append(commentCard(entry.author, entry.body, entry.createdAt))
+        }
+      }
+    }
+    sideCol.append(timelineBox)
+  }
+
+  function paintLoading(item: CurrentItem): void {
+    title.textContent = `#${item.number} ${item.title}`
+    drawer.dataset.kind = item.kind
+    branch.hidden = true
+    branch.replaceChildren()
+    badges.hidden = true
+    badges.replaceChildren()
+    mainCol.replaceChildren(
+      element(
+        'p',
+        'ghb-drawer-loading',
+        item.kind === 'pr' ? '正在读取 PR 详情…' : '正在读取 issue 详情…'
+      )
+    )
+    sideCol.replaceChildren()
+  }
+
+  function paintError(item: CurrentItem, message: string): void {
+    title.textContent = `#${item.number} ${item.title}`
+    mainCol.replaceChildren()
+    sideCol.replaceChildren()
+    mainCol.append(
       element('p', 'ghb-drawer-error', `读取详情失败：${message}`),
       element('p', 'ghb-drawer-hint', '点右上角「刷新」重试，或「在 GitHub 打开」查看。')
     )
   }
 
-  async function load(issue: IssueDetailInput, refresh: boolean): Promise<void> {
-    current = issue
-    const key = keyOf(issue.number)
+  async function load(item: CurrentItem, refresh: boolean): Promise<void> {
+    current = item
+    const key = keyOf(item.kind, item.number)
     if (!refresh) {
       const hit = cache.get(key)
-      if (hit) {
+      if (hit && hit.kind === item.kind) {
         paintDetail(hit)
         return
       }
     }
-    paintLoading(issue)
+    paintLoading(item)
     refreshBtn.disabled = true
     try {
-      const result = await fetchDetail(issue.number, refresh)
+      const result =
+        item.kind === 'pr' ? await fetchPr(item.number, refresh) : await fetchIssue(item.number, refresh)
       // A newer open/close won the race; drop this stale render.
-      if (current?.number !== issue.number) return
+      if (current?.number !== item.number || current?.kind !== item.kind) return
       if (result.ok) {
         cache.set(key, result.detail)
         paintDetail(result.detail)
       } else {
-        paintError(issue, result.error.message)
+        paintError(item, result.error.message)
       }
     } catch (error) {
-      if (current?.number !== issue.number) return
-      paintError(issue, error instanceof Error ? error.message : String(error))
+      if (current?.number !== item.number || current?.kind !== item.kind) return
+      paintError(item, error instanceof Error ? error.message : String(error))
     } finally {
       refreshBtn.disabled = false
     }
@@ -219,9 +479,45 @@ export function createIssueDrawer(cacheKeyPrefix: () => string, deps: DrawerDeps
     isOpen: () => opened,
     open: (issue: IssueDetailInput) => {
       show()
-      void load(issue, false)
+      void load({ kind: 'issue', ...issue }, false)
+    },
+    openIssue: (issue: IssueDetailInput) => {
+      show()
+      void load({ kind: 'issue', ...issue }, false)
+    },
+    openPr: (pr: PrDetailInput) => {
+      show()
+      void load({ kind: 'pr', ...pr }, false)
     },
     close
+  }
+}
+
+function reviewLabelOf(state: string): string {
+  if (state === 'APPROVED') return '已通过'
+  if (state === 'CHANGES_REQUESTED') return '需修改'
+  if (state === 'DISMISSED') return '已驳回'
+  if (state === 'PENDING') return '待提交'
+  return '评论'
+}
+
+/**
+ * The read-only Issue 详情抽屉 skeleton: header (title, labels, 刷新 /
+ * 在 GitHub 打开 / close), safe Markdown body and discussion comments.
+ * Github rows open it; local `.scratch/` rows never reach it.
+ */
+export function createIssueDrawer(
+  cacheKeyPrefix: () => string,
+  deps: DrawerDeps = {},
+  options: DrawerOptions = {}
+): IssueDrawer {
+  const detail = createDetailDrawer(cacheKeyPrefix, deps, options)
+  return {
+    element: detail.element,
+    cache: detail.cache as Map<string, IssueDetail>,
+    isOpen: detail.isOpen,
+    open: (issue: IssueDetailInput) => detail.openIssue(issue),
+    close: detail.close
   }
 }
 
