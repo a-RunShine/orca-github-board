@@ -85,8 +85,48 @@ declare module 'orca' {
                     state: 'APPROVED' | 'CHANGES_REQUESTED' | 'COMMENTED' | 'DISMISSED' | 'PENDING'
                   }
               )[]
+              /** First page (30) of changed files with unified patches. */
+              files: {
+                filename: string
+                status: string
+                additions: number
+                deletions: number
+                patch: string | null
+              }[]
+              filesPage: number
+              /** True when the PR touches more files than `files` holds. */
+              filesHasMore: boolean
+              /** Existing 行内评审评论 filed under their file + line. */
+              inlineComments: {
+                path: string
+                line: number | null
+                originalLine: number | null
+                side: string
+                body: string
+                author: string
+                url: string
+                createdAt: string
+              }[]
               updatedAt: string
             }
+          }
+        | { ok: false; error: { code: string; message: string; retryAfterMs?: number } }
+    }
+    /** Later files pages for a PR whose changed files exceed one page (30). */
+    'board.getPrFiles': {
+      input: { owner?: string; name?: string; number: number; page?: number }
+      output:
+        | {
+            ok: true
+            files: {
+              filename: string
+              status: string
+              additions: number
+              deletions: number
+              patch: string | null
+            }[]
+            page: number
+            hasMore: boolean
           }
         | { ok: false; error: { code: string; message: string; retryAfterMs?: number } }
     }

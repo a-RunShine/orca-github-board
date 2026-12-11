@@ -17,7 +17,7 @@ import { resolveToken } from './auth.ts'
 import { buildModel } from './build.ts'
 import { cacheMode, cacheTtlMs, isFresh, readCache, writeCache } from './cache.ts'
 import { demoModel, isDemoVariant, type DemoVariant } from './demo.ts'
-import { fetchIssueDetail, fetchPrDetail, type IssueDetail, type PrDetail } from './detail.ts'
+import { fetchIssueDetail, fetchPrDetail, fetchPrFilesPage, fetchPrInlineComments, type IssueDetail, type PrDetail } from './detail.ts'
 import { messageOf } from './errors.ts'
 import { fetchGitHubData } from './github.ts'
 import { createLocalWatcher } from './local-watcher.ts'
@@ -240,8 +240,61 @@ export default function activate(orca: OrcaWorkerApi): void {
       {}
     )
     if (!fetched.ok) return fetched
-    prDetailCache.set(key, fetched.detail)
-    return { ok: true, detail: fetched.detail }
+    // Changed files and inline review comments are best-effort: a REST failure
+    // still leaves the GraphQL body, branches and timeline readable.
+    const [filesResult, inlineResult] = await Promise.all([
+      fetchPrFilesPage({ repo, token: auth.token, number, page: 1 }, {}),
+      fetchPrInlineComments({ repo, token: auth.token, number }, {})
+    ])
+    const detail: PrDetail = {
+      ...fetched.detail,
+      files: filesResult.ok ? filesResult.page.files : [],
+      filesPage: 1,
+      filesHasMore: filesResult.ok ? filesResult.page.hasMore : false,
+      inlineComments: inlineResult.ok ? inlineResult.comments : []
+    }
+    prDetailCache.set(key, detail)
+    return { ok: true, detail }
+  })
+
+  orca.panels.handle('board.getPrFiles', async (input, context) => {
+    const number = typeof input?.number === 'number' ? input.number : NaN
+    if (!Number.isInteger(number) || number <= 0) {
+      return {
+        ok: false,
+        error: { code: 'unknown', message: '无效的 PR 编号。' }
+      }
+    }
+    const page =
+      typeof input?.page === 'number' && Number.isInteger(input.page) && input.page >= 1
+        ? input.page
+        : 1
+
+    let repo = null as { owner: string; name: string; url: string } | null
+    const owner = input?.owner?.trim() || ''
+    const name = input?.name?.trim() || ''
+    if (owner && name) {
+      repo = { owner, name, url: `https://github.com/${owner}/${name}` }
+    } else {
+      const resolved = await resolveTargetRepo(orca)
+      if (!resolved.ok) return resolved
+      repo = resolved.repo
+    }
+
+    const auth = await resolveToken(orca)
+    if (!auth.ok) return auth
+
+    const fetched = await fetchPrFilesPage(
+      { repo, token: auth.token, number, page, signal: context?.signal },
+      {}
+    )
+    if (!fetched.ok) return fetched
+    return {
+      ok: true,
+      files: fetched.page.files,
+      page: fetched.page.page,
+      hasMore: fetched.page.hasMore
+    }
   })
 
   orca.panels.handle('board.setDemo', async (input) => {

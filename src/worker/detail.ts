@@ -24,6 +24,219 @@ export type IssueDetail = {
 
 export type DetailResult = { ok: true; detail: IssueDetail } | { ok: false; error: BoardError }
 
+export type PrFileStatus =
+  | 'added'
+  | 'removed'
+  | 'modified'
+  | 'renamed'
+  | 'copied'
+  | 'changed'
+  | 'unchanged'
+
+export type PrFileChange = {
+  filename: string
+  status: PrFileStatus
+  additions: number
+  deletions: number
+  /** Unified diff; null for binary or otherwise undisplayable files. */
+  patch: string | null
+}
+
+export type PrInlineComment = {
+  path: string
+  line: number | null
+  originalLine: number | null
+  side: string
+  body: string
+  author: string
+  url: string
+  createdAt: string
+}
+
+/** One page of the PR changed-files list; the REST endpoint pages at 30 per page. */
+export type PrFilesPage = {
+  files: PrFileChange[]
+  page: number
+  perPage: number
+  hasMore: boolean
+}
+
+export type PrFilesInput = DetailInput & { page?: number; perPage?: number }
+
+export const PR_FILES_PAGE_SIZE = 30
+
+function normalizeFileStatus(status: unknown): PrFileStatus {
+  if (
+    status === 'added' ||
+    status === 'removed' ||
+    status === 'modified' ||
+    status === 'renamed' ||
+    status === 'copied' ||
+    status === 'changed' ||
+    status === 'unchanged'
+  ) {
+    return status
+  }
+  return 'modified'
+}
+
+function numberOrZero(value: unknown): number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : 0
+}
+
+/** True when the response `Link` header advertises a `rel="next"` page. */
+function linkHeaderHasNext(link: string | null): boolean | null {
+  if (!link) return null
+  return link
+    .split(',')
+    .some((part) => part.includes('rel="next"') || part.includes("rel='next'"))
+}
+
+type RawPrFile = {
+  filename?: unknown
+  status?: unknown
+  additions?: unknown
+  deletions?: unknown
+  patch?: unknown
+}
+
+/**
+ * Fetches one page of a PR's changed files on demand via the REST pulls files
+ * endpoint (status, +additions / -deletions, unified patch). Page 1 holds the
+ * first 30 files; `hasMore` tells the drawer to offer 「加载更多」.
+ */
+export async function fetchPrFilesPage(
+  input: PrFilesInput,
+  deps: DetailDeps = {}
+): Promise<{ ok: true; page: PrFilesPage } | { ok: false; error: BoardError }> {
+  const fetchImpl = deps.fetchImpl ?? globalThis.fetch
+  const page = Number.isInteger(input.page) && (input.page as number) >= 1 ? (input.page as number) : 1
+  const perPage =
+    Number.isInteger(input.perPage) && (input.perPage as number) >= 1
+      ? (input.perPage as number)
+      : PR_FILES_PAGE_SIZE
+  const url =
+    `https://api.github.com/repos/${input.repo.owner}/${input.repo.name}` +
+    `/pulls/${input.number}/files?per_page=${perPage}&page=${page}`
+  let response: Response
+  try {
+    response = await fetchImpl(url, {
+      headers: {
+        Authorization: `Bearer ${input.token}`,
+        Accept: 'application/vnd.github+json'
+      },
+      signal: input.signal
+    })
+  } catch (error) {
+    return { ok: false, error: networkError(error) }
+  }
+
+  if (!response.ok) {
+    return { ok: false, error: errorFromHttp(response.status, response.headers) }
+  }
+
+  let payload: unknown
+  try {
+    payload = await response.json()
+  } catch {
+    return {
+      ok: false,
+      error: { code: 'unknown', message: 'GitHub 返回了无法解析的数据。' }
+    }
+  }
+  if (!Array.isArray(payload)) {
+    return {
+      ok: false,
+      error: { code: 'unknown', message: 'GitHub 返回了无法解析的数据。' }
+    }
+  }
+
+  const files: PrFileChange[] = (payload as RawPrFile[]).map((entry) => ({
+    filename: typeof entry?.filename === 'string' ? entry.filename : '',
+    status: normalizeFileStatus(entry?.status),
+    additions: numberOrZero(entry?.additions),
+    deletions: numberOrZero(entry?.deletions),
+    patch: typeof entry?.patch === 'string' ? entry.patch : null
+  }))
+  const linkNext = linkHeaderHasNext(response.headers.get('link'))
+  const hasMore = linkNext === null ? files.length >= perPage : linkNext
+  return { ok: true, page: { files, page, perPage, hasMore } }
+}
+
+type RawPrReviewComment = {
+  path?: unknown
+  line?: unknown
+  original_line?: unknown
+  side?: unknown
+  body?: unknown
+  user?: { login?: unknown } | null
+  html_url?: unknown
+  created_at?: unknown
+}
+
+/**
+ * Fetches the PR's existing 行内评审评论 on demand via the REST pulls review
+ * comments endpoint, following up to 5 pages of 100. Each comment carries its
+ * file path and line so the drawer can file it under the right diff.
+ */
+export async function fetchPrInlineComments(
+  input: DetailInput,
+  deps: DetailDeps = {}
+): Promise<{ ok: true; comments: PrInlineComment[] } | { ok: false; error: BoardError }> {
+  const fetchImpl = deps.fetchImpl ?? globalThis.fetch
+  const comments: PrInlineComment[] = []
+  for (let page = 1; page <= 5; page += 1) {
+    const url =
+      `https://api.github.com/repos/${input.repo.owner}/${input.repo.name}` +
+      `/pulls/${input.number}/comments?per_page=100&page=${page}`
+    let response: Response
+    try {
+      response = await fetchImpl(url, {
+        headers: {
+          Authorization: `Bearer ${input.token}`,
+          Accept: 'application/vnd.github+json'
+        },
+        signal: input.signal
+      })
+    } catch (error) {
+      return { ok: false, error: networkError(error) }
+    }
+    if (!response.ok) {
+      return { ok: false, error: errorFromHttp(response.status, response.headers) }
+    }
+    let payload: unknown
+    try {
+      payload = await response.json()
+    } catch {
+      return {
+        ok: false,
+        error: { code: 'unknown', message: 'GitHub 返回了无法解析的数据。' }
+      }
+    }
+    if (!Array.isArray(payload)) {
+      return {
+        ok: false,
+        error: { code: 'unknown', message: 'GitHub 返回了无法解析的数据。' }
+      }
+    }
+    for (const entry of payload as RawPrReviewComment[]) {
+      const login = entry?.user?.login
+      comments.push({
+        path: typeof entry?.path === 'string' ? entry.path : '',
+        line: typeof entry?.line === 'number' ? entry.line : null,
+        originalLine: typeof entry?.original_line === 'number' ? entry.original_line : null,
+        side: typeof entry?.side === 'string' ? entry.side : 'RIGHT',
+        body: typeof entry?.body === 'string' ? entry.body : '',
+        author: typeof login === 'string' && login ? login : '未知用户',
+        url: typeof entry?.html_url === 'string' ? entry.html_url : '',
+        createdAt: typeof entry?.created_at === 'string' ? entry.created_at : ''
+      })
+    }
+    if (linkHeaderHasNext(response.headers.get('link')) !== true) break
+  }
+  return { ok: true, comments }
+}
+
 export type PrDetailReview = {
   author: string
   body: string
@@ -65,6 +278,14 @@ export type PrDetail = {
   /** Comments and review summaries merged in time order; reviews carry their state. */
   timeline: PrDetailTimelineEntry[]
   updatedAt: string
+  /** First page of changed files; the worker fills it in, the drawer pages further. */
+  files?: PrFileChange[]
+  /** Which files page `files` holds (1-based). */
+  filesPage?: number
+  /** True when more than `files.length` files exist; the drawer offers 「加载更多」. */
+  filesHasMore?: boolean
+  /** Existing 行内评审评论 filed under their file + line. */
+  inlineComments?: PrInlineComment[]
 }
 
 export type PrDetailResult = { ok: true; detail: PrDetail } | { ok: false; error: BoardError }

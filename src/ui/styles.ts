@@ -3268,6 +3268,210 @@ export const STYLES = `
     word-break: break-all;
   }
 
+  /* --- PR 改动文件与 Diff (#44) --- */
+
+  .ghb-files-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .ghb-file {
+    border: 1px solid var(--ghb-line-soft);
+    border-radius: 8px;
+    overflow: hidden;
+  }
+
+  .ghb-file-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    padding: 7px 10px;
+    background: rgba(127, 127, 127, 0.06);
+    border-bottom: 1px solid var(--ghb-line-soft);
+  }
+
+  .ghb-file-name {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 11px;
+    font-weight: 600;
+  }
+
+  .ghb-file-status {
+    flex: none;
+    padding: 0 6px;
+    border: 1px solid var(--ghb-line);
+    border-radius: 999px;
+    font-size: 10px;
+    color: var(--ghb-muted);
+    white-space: nowrap;
+  }
+
+  .ghb-file-status[data-status="added"] {
+    color: var(--ghb-ok-strong);
+    border-color: var(--ghb-ok-border);
+  }
+
+  .ghb-file-status[data-status="removed"] {
+    color: var(--ghb-danger);
+    border-color: var(--ghb-danger-border);
+  }
+
+  .ghb-file-status[data-status="renamed"] {
+    color: var(--ghb-accent);
+    border-color: var(--ghb-accent-border);
+  }
+
+  .ghb-file-stats {
+    flex: none;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 10.5px;
+    color: var(--ghb-muted);
+    white-space: nowrap;
+  }
+
+  .ghb-file-hint {
+    flex: 1 1 100%;
+    font-size: 10.5px;
+    color: var(--ghb-muted);
+  }
+
+  .ghb-file-toggle,
+  .ghb-file-external,
+  .ghb-files-more,
+  .ghb-inline-open {
+    flex: none;
+    padding: 2px 9px;
+    border: 1px solid var(--ghb-line);
+    border-radius: 6px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-size: 11px;
+    cursor: pointer;
+  }
+
+  .ghb-file-toggle:hover,
+  .ghb-file-external:hover,
+  .ghb-files-more:hover,
+  .ghb-inline-open:hover {
+    background: rgba(127, 127, 127, 0.12);
+  }
+
+  .ghb-file-toggle:disabled,
+  .ghb-files-more:disabled {
+    cursor: default;
+    opacity: 0.6;
+  }
+
+  .ghb-file[data-collapsed="true"] .ghb-file-diff {
+    display: none;
+  }
+
+  .ghb-file-diff {
+    overflow-x: auto;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 11px;
+    line-height: 1.55;
+  }
+
+  .ghb-diff-line {
+    display: flex;
+    min-width: max-content;
+  }
+
+  .ghb-diff-hunk {
+    padding: 2px 10px;
+    background: rgba(60, 107, 147, 0.1);
+    color: var(--ghb-accent-2);
+  }
+
+  .ghb-diff-noeol {
+    padding: 2px 10px;
+    color: var(--ghb-muted);
+    font-style: italic;
+  }
+
+  .ghb-diff-no {
+    flex: none;
+    width: 36px;
+    padding: 0 8px 0 0;
+    text-align: right;
+    color: var(--ghb-faint);
+    user-select: none;
+  }
+
+  .ghb-diff-text {
+    flex: 1;
+    padding-right: 10px;
+    white-space: pre;
+  }
+
+  .ghb-diff-add {
+    background: var(--ghb-ok-bg);
+  }
+
+  .ghb-diff-add .ghb-diff-text {
+    color: var(--ghb-ok-strong);
+  }
+
+  .ghb-diff-del {
+    background: var(--ghb-error-bg);
+  }
+
+  .ghb-diff-del .ghb-diff-text {
+    color: var(--ghb-danger);
+  }
+
+  .ghb-file-comments {
+    padding: 8px 10px 4px;
+    border-top: 1px dashed var(--ghb-line);
+  }
+
+  .ghb-file-comments-title {
+    margin: 0 0 8px;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--ghb-muted);
+  }
+
+  .ghb-inline-comment {
+    margin-bottom: 8px;
+    padding: 7px 9px;
+    border: 1px solid var(--ghb-line-soft);
+    border-left: 3px solid var(--ghb-accent);
+    border-radius: 6px;
+  }
+
+  .ghb-inline-comment-head {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    flex-wrap: wrap;
+    margin-bottom: 5px;
+  }
+
+  .ghb-inline-badge {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 10px;
+    font-weight: 600;
+    color: var(--ghb-accent);
+  }
+
+  .ghb-files-more-wrap {
+    margin-top: 10px;
+  }
+
+  .ghb-files-more-wrap:empty {
+    display: none;
+  }
+
 `
 
 /** Paints the frame background/foreground and installs the inline stylesheet. */
