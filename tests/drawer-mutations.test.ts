@@ -945,7 +945,7 @@ test('applyPrReviewBadge flips the badge on Approve and keeps it on Comment', as
   }) as unknown as FakeElement
   assert.ok(root.findByClass('ghb-pr-review')[0].textContent.includes('已通过'))
 
-  assert.equal(applyPrReviewBadge(model, 21, 'commented'), true)
+  assert.equal(applyPrReviewBadge(model, 21, 'commented'), false)
   assert.equal(model.prs[0].reviewState, 'approved')
   assert.equal(applyPrReviewBadge(model, 21, 'changes_requested'), true)
   assert.equal(model.prs[0].reviewState, 'changes_requested')

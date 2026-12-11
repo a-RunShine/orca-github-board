@@ -316,7 +316,7 @@ function chips(
     const chip = el('button', 'ghb-pr-chip ghb-pr-chip--issue', `关闭 #${issue}`)
     chip.type = 'button'
     chip.title = onIssueChip
-      ? `跳到 Issue 视图并聚焦 #${issue}`
+      ? `在抽屉内打开 issue #${issue}`
       : `在 GitHub 打开 issue #${issue}`
     chip.addEventListener('click', (event) => {
       event.stopPropagation()

@@ -348,7 +348,9 @@ function tailGroup(
     const issue = model.issues.find((candidate) => candidate.number === number)
     const chip = element('button', 'ghb-focus-tail-chip')
     chip.type = 'button'
-    chip.title = issue ? issue.title : `issue #${number}`
+    chip.title = onIssueChip
+      ? `${issue?.title ?? `issue #${number}`}（点击在抽屉内打开）`
+      : (issue?.title ?? `issue #${number}`)
     chip.append(
       element('span', 'ghb-focus-tail-number', `#${number}`),
       element('span', 'ghb-focus-tail-title', issue?.title ?? '关联 issue'),

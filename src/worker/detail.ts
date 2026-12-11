@@ -161,7 +161,9 @@ export async function fetchPrFilesPage(
     patch: typeof entry?.patch === 'string' ? entry.patch : null
   }))
   const linkNext = linkHeaderHasNext(response.headers.get('link'))
-  const hasMore = linkNext === null ? files.length >= perPage : linkNext
+  // No `Link` header means GitHub has no next page; never guess `hasMore` from
+  // a full page alone (exactly 30 files would otherwise cost one empty request).
+  const hasMore = linkNext ?? false
   return { ok: true, page: { files, page, perPage, hasMore } }
 }
 
@@ -653,7 +655,7 @@ export async function fetchPrDetail(
         state: entry.state
       })
     )
-  ].sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+  ].sort((a, b) => (a.createdAt || '￿').localeCompare(b.createdAt || '￿'))
 
   return {
     ok: true,

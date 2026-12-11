@@ -9,6 +9,7 @@ import {
 } from './drawer-mutations.ts'
 import type { Label } from '../worker/model.ts'
 import type { IssueDetail, PrDetail } from '../worker/detail.ts'
+import { isAuthWriteError, writeErrorText } from './drawer-mutations.ts'
 import { renderPrFilesSection, type PrFilesPageResult } from './pr-files.ts'
 import { labelChip } from './issue-shared.ts'
 import { PR_STATUS_LABELS, REVIEW_STATE_LABELS } from './labels.ts'
@@ -96,27 +97,52 @@ export const MAX_VISIBLE_RELATIONS = 7
 
 type InRepoRelation = { kind: 'issue' | 'pr'; number: number; prefix: string; tone: 'in' | 'out' | 'soft' }
 
-/** `owner/repo#N` → the issue URL in that repository. A malformed ref does nothing. */
-function referenceUrl(reference: string): string | null {
-  const hash = reference.lastIndexOf('#')
-  if (hash <= 0) return null
-  const repo = reference.slice(0, hash)
-  const number = reference.slice(hash + 1)
-  if (!/^\d+$/.test(number)) return null
-  return `https://github.com/${repo}/issues/${number}`
+/** Cross-repo chip with its kind so the URL can pick `/issues/` vs `/pull/`. */
+export type CrossRepoRef = { ref: string; kind: 'issue' | 'pr' }
+
+/** Strip a trailing `:pr` / `:issue` kind suffix, keeping the displayed `owner/repo#N` clean. */
+function splitRefKind(reference: string): { ref: string; kind: 'issue' | 'pr' | null } {
+  if (reference.endsWith(':pr')) return { ref: reference.slice(0, -':pr'.length), kind: 'pr' }
+  if (reference.endsWith(':issue')) return { ref: reference.slice(0, -':issue'.length), kind: 'issue' }
+  return { ref: reference, kind: null }
 }
 
-const WIDE_BODY_WIDTH = 900
-/** A panel is narrow by nature; only a very wide frame earns it the workbench. */
-const PANEL_WIDE_WIDTH = 1100
+/** `owner/repo#N` → that repo's issue or PR URL. A malformed ref does nothing. */
+export function referenceUrl(reference: string, kind: 'issue' | 'pr' = 'issue'): string | null {
+  const clean = splitRefKind(reference).ref
+  const hash = clean.lastIndexOf('#')
+  if (hash <= 0) return null
+  const repo = clean.slice(0, hash)
+  const number = clean.slice(hash + 1)
+  if (!/^\d+$/.test(number)) return null
+  return kind === 'pr'
+    ? `https://github.com/${repo}/pull/${number}`
+    : `https://github.com/${repo}/issues/${number}`
+}
 
-function resolveLayout(surface: DrawerSurface): 'wide' | 'narrow' {
+export const WIDE_BODY_WIDTH = 900
+/** A panel is narrow by nature; only a very wide frame earns it the workbench. */
+export const PANEL_WIDE_WIDTH = 1100
+
+/**
+ * Pure layout decision, kept testable: panels default to `narrow` unless their
+ * own container width proves wide; editors follow the frame width.
+ */
+export function resolveLayout(
+  surface: DrawerSurface,
+  containerWidth?: number
+): 'wide' | 'narrow' {
+  if (surface === 'panel') {
+    if (typeof containerWidth === 'number' && containerWidth > 0) {
+      return containerWidth >= PANEL_WIDE_WIDTH ? 'wide' : 'narrow'
+    }
+    return 'narrow'
+  }
   if (typeof document === 'undefined' || !document.body) {
     return surface === 'editor' ? 'wide' : 'narrow'
   }
   const width = document.body.clientWidth
   if (!width || width <= 0) return surface === 'editor' ? 'wide' : 'narrow'
-  if (surface === 'panel') return width >= PANEL_WIDE_WIDTH ? 'wide' : 'narrow'
   return width >= WIDE_BODY_WIDTH ? 'wide' : 'narrow'
 }
 
@@ -216,9 +242,25 @@ export function createDetailDrawer(
   drawer.setAttribute('role', 'dialog')
   drawer.setAttribute('aria-label', 'Issue 详情')
   drawer.dataset.surface = surface
-  drawer.dataset.layout = resolveLayout(surface)
   drawer.hidden = true
   backdrop.append(drawer)
+
+  /** The panel's own width, not the frame width: narrow sidebars stay single-column. */
+  function panelContainerWidth(): number | undefined {
+    const own = (drawer as unknown as { clientWidth?: number }).clientWidth
+    if (typeof own === 'number' && own > 0) return own
+    const parent = drawer.parentElement as unknown as { clientWidth?: number } | null
+    const parentWidth = parent?.clientWidth
+    if (typeof parentWidth === 'number' && parentWidth > 0) return parentWidth
+    return undefined
+  }
+
+  function currentLayout(): 'wide' | 'narrow' {
+    if (surface === 'panel') return resolveLayout(surface, panelContainerWidth())
+    return resolveLayout(surface)
+  }
+
+  drawer.dataset.layout = currentLayout()
 
   const header = element('div', 'ghb-drawer-head')
   const title = element('h2', 'ghb-drawer-title', '')
@@ -306,9 +348,27 @@ export function createDetailDrawer(
     return { kind, number, title: '', url: '' }
   }
 
-  function collectRelations(item: CurrentItem): { inRepo: InRepoRelation[]; cross: string[] } {
+  function crossKindOf(ref: string, prRefs?: readonly string[]): 'issue' | 'pr' {
+    const suffixed = splitRefKind(ref).kind
+    if (suffixed) return suffixed
+    if (prRefs?.includes(ref)) return 'pr'
+    return 'issue'
+  }
+
+  function collectRelations(item: CurrentItem): { inRepo: InRepoRelation[]; cross: CrossRepoRef[] } {
     const model = getModel()
     if (!model) return { inRepo: [], cross: [] }
+    const toCross = (refs: readonly string[], prRefs?: readonly string[]): CrossRepoRef[] => {
+      const seen = new Set<string>()
+      const out: CrossRepoRef[] = []
+      for (const raw of refs) {
+        const { ref } = splitRefKind(raw)
+        if (seen.has(ref)) continue
+        seen.add(ref)
+        out.push({ ref, kind: crossKindOf(raw, prRefs) })
+      }
+      return out
+    }
     if (item.kind === 'issue') {
       const node = model.issues.find((entry) => entry.number === item.number)
       if (!node) return { inRepo: [], cross: [] }
@@ -332,18 +392,10 @@ export function createDetailDrawer(
       for (const number of node.relatesTo) {
         inRepo.push({ kind: 'issue', number, prefix: '相关', tone: 'soft' })
       }
-      const seen = new Set<string>()
-      const cross: string[] = []
-      for (const ref of [
-        ...node.crossRepoRefs,
-        ...(node.crossRepoBlockedBy ?? []),
-        ...(node.crossRepoBlocking ?? [])
-      ]) {
-        if (!seen.has(ref)) {
-          seen.add(ref)
-          cross.push(ref)
-        }
-      }
+      const cross = toCross(
+        [...node.crossRepoRefs, ...(node.crossRepoBlockedBy ?? []), ...(node.crossRepoBlocking ?? [])],
+        node.crossRepoPrRefs
+      )
       return { inRepo, cross }
     }
     const node = model.prs.find((entry) => entry.number === item.number)
@@ -355,7 +407,7 @@ export function createDetailDrawer(
     for (const number of node.sameIssuePrs) {
       inRepo.push({ kind: 'pr', number, prefix: '同题PR', tone: 'out' })
     }
-    return { inRepo, cross: [...node.crossRepoRefs] }
+    return { inRepo, cross: toCross([...node.crossRepoRefs]) }
   }
 
   function relationTitle(relation: InRepoRelation): string {
@@ -380,7 +432,6 @@ export function createDetailDrawer(
       return
     }
     relations.hidden = false
-    const visible = relationsExpanded ? inRepo.length + cross.length : MAX_VISIBLE_RELATIONS
     let shown = 0
     const showInRepo = relationsExpanded ? inRepo : inRepo.slice(0, MAX_VISIBLE_RELATIONS)
     shown += showInRepo.length
@@ -403,12 +454,12 @@ export function createDetailDrawer(
     if (!relationsExpanded) {
       const crossShown = cross.slice(0, remaining)
       for (const ref of crossShown) {
-        relations.append(crossChip(ref))
+        relations.append(crossChip(ref.ref, ref.kind))
         shown += 1
       }
     } else {
       for (const ref of cross) {
-        relations.append(crossChip(ref))
+        relations.append(crossChip(ref.ref, ref.kind))
       }
     }
     const total = inRepo.length + cross.length
@@ -430,14 +481,15 @@ export function createDetailDrawer(
     }
   }
 
-  function crossChip(ref: string): HTMLElement {
+  function crossChip(ref: string, kind: 'issue' | 'pr' = 'issue'): HTMLElement {
     const chip = element('button', 'ghb-drawer-rel-external', ref)
     chip.type = 'button'
     chip.dataset.ref = ref
-    chip.title = `${ref}（跨仓库关联，点击在外部浏览器打开）`
-    chip.setAttribute('aria-label', `${ref}（跨仓库，在外部打开）`)
+    const kindLabel = kind === 'pr' ? 'PR' : 'issue'
+    chip.title = `${ref}（跨仓库${kindLabel}关联，点击在外部浏览器打开）`
+    chip.setAttribute('aria-label', `${ref}（跨仓库${kindLabel}，在外部打开）`)
     chip.addEventListener('click', () => {
-      const url = referenceUrl(ref)
+      const url = referenceUrl(ref, kind)
       if (url) openExternal(url)
     })
     return chip
@@ -478,6 +530,8 @@ export function createDetailDrawer(
     opened = true
     backdrop.hidden = false
     drawer.hidden = false
+    // `openFresh` can run while already open; de-dupe so Esc fires once.
+    document.removeEventListener('keydown', onKeydown)
     document.addEventListener('keydown', onKeydown)
   }
 
@@ -494,6 +548,8 @@ export function createDetailDrawer(
     backdrop.hidden = true
     drawer.hidden = true
     document.removeEventListener('keydown', onKeydown)
+    layoutObserver?.disconnect()
+    layoutObserver = null
   }
 
   backdrop.addEventListener('click', (event) => {
@@ -513,6 +569,33 @@ export function createDetailDrawer(
   discussionTab.addEventListener('click', () => setTab('discussion'))
   filesTab.addEventListener('click', () => setTab('files'))
 
+  // Narrow tabs identify their panels for assistive tech and arrow-key travel.
+  mainCol.setAttribute('id', 'ghb-drawer-main')
+  sideCol.setAttribute('id', 'ghb-drawer-side')
+  bodyTab.setAttribute('aria-controls', 'ghb-drawer-main')
+  discussionTab.setAttribute('aria-controls', 'ghb-drawer-side')
+  filesTab.setAttribute('aria-controls', 'ghb-drawer-main')
+  tabs.addEventListener('keydown', (event) => {
+    const key = (event as KeyboardEvent).key
+    if (key !== 'ArrowLeft' && key !== 'ArrowRight' && key !== 'Home' && key !== 'End') return
+    event.preventDefault()
+    const order = [bodyTab, discussionTab, filesTab].filter((tabButton) => !tabButton.hidden)
+    const active = (document as unknown as { activeElement?: unknown }).activeElement as unknown ?? null
+    const at = order.findIndex((tabButton) => tabButton === active)
+    const currentTab = at >= 0 ? order[at] : bodyTab
+    let next = currentTab
+    if (key === 'Home') next = order[0]
+    else if (key === 'End') next = order[order.length - 1]
+    else {
+      const delta = key === 'ArrowRight' ? 1 : -1
+      next = order[(order.indexOf(currentTab) + delta + order.length) % order.length]
+    }
+    if (typeof next.focus === 'function') next.focus()
+    if (next === bodyTab) setTab('body')
+    else if (next === discussionTab) setTab('discussion')
+    else setTab('files')
+  })
+
   function setTab(next: 'body' | 'discussion' | 'files'): void {
     tab = next
     body.dataset.tab = next
@@ -526,18 +609,26 @@ export function createDetailDrawer(
   }
   setTab('body')
 
-  /** Follows the frame width so resizing flips between workbench and single column. */
+  /** Follows the drawer/container width so resizing flips between workbench and single column. */
+  let layoutObserver: ResizeObserver | null = null
   function observeLayout(): void {
     const apply = (): void => {
       if (!drawer.isConnected && backdrop.hidden) return
-      const next = resolveLayout(surface)
+      const next = currentLayout()
       if (drawer.dataset.layout !== next) drawer.dataset.layout = next
     }
     if (typeof ResizeObserver === 'function' && typeof document !== 'undefined') {
       try {
-        const observer = new ResizeObserver(() => apply())
-        observer.observe(document.body)
+        layoutObserver = new ResizeObserver(() => apply())
+        // The drawer itself tracks the panel width; the body tracks the editor frame.
+        layoutObserver.observe(drawer)
+        if (surface === 'panel' && drawer.parentElement) {
+          layoutObserver.observe(drawer.parentElement)
+        } else {
+          layoutObserver.observe(document.body)
+        }
       } catch {
+        layoutObserver = null
         // The test DOM has no real observer; the initial layout still applies.
       }
     }
@@ -642,7 +733,6 @@ export function createDetailDrawer(
     mainCol.replaceChildren()
     sideCol.replaceChildren()
     mainCol.append(paintStateLine(detail.state === 'closed' ? '已关闭' : '开放中'))
-    if (detail.author) mainCol.append(paintMetaLine(`作者：${detail.author}`))
     paintBodyMarkdown(mainCol, detail.body)
 
     // The side column keeps metadata within reach while the body scrolls.
@@ -784,18 +874,30 @@ export function createDetailDrawer(
     sideCol.replaceChildren()
   }
 
-  function paintError(item: CurrentItem, message: string): void {
+  function paintError(item: CurrentItem, error: { code: string; message: string }): void {
     title.textContent = `#${item.number} ${item.title}`
     mainCol.replaceChildren()
     sideCol.replaceChildren()
     mainCol.append(
-      element('p', 'ghb-drawer-error', `读取详情失败：${message}`),
+      element('p', 'ghb-drawer-error', `读取详情失败：${writeErrorText(error)}`),
       element('p', 'ghb-drawer-hint', '点右上角「刷新」重试，或「在 GitHub 打开」查看。')
     )
+    if (isAuthWriteError(error.code)) {
+      mainCol.append(
+        element(
+          'p',
+          'ghb-drawer-hint',
+          '排查：确认 token 有该仓库的读取权限（repo scope）；单点登录的仓库需要在 GitHub 上授权该 token。'
+        )
+      )
+    }
   }
 
+  /** Monotonic request id so a slow earlier fetch never paints over a newer open. */
+  let loadSeq = 0
   async function load(item: CurrentItem, refresh: boolean): Promise<void> {
     current = item
+    const seq = (loadSeq += 1)
     const key = keyOf(item.kind, item.number)
     if (!refresh) {
       const hit = cache.get(key)
@@ -810,18 +912,18 @@ export function createDetailDrawer(
       const result =
         item.kind === 'pr' ? await fetchPr(item.number, refresh) : await fetchIssue(item.number, refresh)
       // A newer open/close won the race; drop this stale render.
-      if (current?.number !== item.number || current?.kind !== item.kind) return
+      if (seq !== loadSeq) return
       if (result.ok) {
         cache.set(key, result.detail)
         paintDetail(result.detail)
       } else {
-        paintError(item, result.error.message)
+        paintError(item, result.error)
       }
     } catch (error) {
-      if (current?.number !== item.number || current?.kind !== item.kind) return
-      paintError(item, error instanceof Error ? error.message : String(error))
+      if (seq !== loadSeq) return
+      paintError(item, { code: 'unknown', message: error instanceof Error ? error.message : String(error) })
     } finally {
-      refreshBtn.disabled = false
+      if (seq === loadSeq) refreshBtn.disabled = false
     }
   }
 
@@ -860,9 +962,9 @@ function reviewLabelOf(state: string): string {
 }
 
 /**
- * The read-only Issue 详情抽屉 skeleton: header (title, labels, 刷新 /
- * 在 GitHub 打开 / close), safe Markdown body and discussion comments.
- * Github rows open it; local `.scratch/` rows never reach it.
+ * Test-compatibility wrapper around {@link createDetailDrawer}: narrows the
+ * shared Issue/PR drawer back to the Issue-only shape older tests use.
+ * New code should call `createDetailDrawer` directly.
  */
 export function createIssueDrawer(
   cacheKeyPrefix: () => string,

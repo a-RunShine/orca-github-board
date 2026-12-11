@@ -80,9 +80,9 @@ type LoadRequest = { refresh?: boolean; reset?: boolean; source?: DataSource }
 type JumpNotice = { kind: BoardView; number: number; url: string }
 
 /**
- * Patches a PR node's review badge after a drawer review lands. Plain comments
- * (`commented`) leave the badge as-is; Approve / Request Changes flip it.
- * Returns true when the node exists, so the caller can repaint that view.
+ * Patches a PR node's review badge after a drawer review lands. Approve / Request Changes flip it.
+ * Plain comments (`commented`) leave the badge as-is and return false so the caller skips repainting.
+ * Returns true only when the node exists and the badge changed.
  */
 export function applyPrReviewBadge(
   model: BoardModel | null,
@@ -93,6 +93,7 @@ export function applyPrReviewBadge(
   if (!node) return false
   if (reviewState === 'approved') node.reviewState = 'approved'
   else if (reviewState === 'changes_requested') node.reviewState = 'changes_requested'
+  else return false
   return true
 }
 
@@ -748,7 +749,11 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
     }
   }
 
-  /** Cross-view chip jump: same model, no request; a filtered-out target gets a hint. */
+  /**
+   * Cross-view jump for chips that switch views. Tail chips now open the
+   * 详情抽屉 instead (Story 3), so this stays for other cross-view entries
+   * such as filtered-out jump notices.
+   */
   function jump(kind: BoardView, number: number): void {
     if (!current) return
     const outcome =
@@ -863,7 +868,11 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
     drawer.openIssue({ number: issue.number, title: issue.title, url: issue.url })
   }
 
-  /** PR-view 尾部关联 chips carry only a number; resolve it against the model. */
+  /**
+   * Tail-chip entry shared by the tree, focus and PR views: tail chips always
+   * open the 详情抽屉 in place (#40 Story 3). Explicit focus buttons and
+   * neighbor cards keep switching focus; they never go through this path.
+   */
   function openIssueDrawerByNumber(number: number): void {
     const issue = current?.issues.find((candidate) => candidate.number === number)
     drawer.openIssue({
@@ -878,7 +887,7 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
     drawer.openPr({ number: pr.number, title: pr.title, url: pr.url })
   }
 
-  /** Issue-view 尾部关联 PR chips carry only a number; resolve it against the model. */
+  /** Issue/PR-view 尾部关联 PR chips carry only a number; resolve it against the model. */
   function openPrDrawerByNumber(number: number): void {
     const pr = current?.prs.find((candidate) => candidate.number === number)
     drawer.openPr({
@@ -903,7 +912,8 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
           state = goBack(state)
           paintBody()
         },
-        onPrChip: (number) => jump('pr', number)
+        // Tail PR chips open the 详情抽屉, same as the tree view (#40 Story 3).
+        onPrChip: openPrDrawerByNumber
       })
     }
 

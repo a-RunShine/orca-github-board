@@ -518,7 +518,7 @@ function prCard(pr: PrNode, onPrChip?: (number: number) => void): HTMLElement {
   card.dataset.pr = String(pr.number)
   card.setAttribute('role', 'button')
   card.tabIndex = 0
-  card.title = onPrChip ? `跳到 PR 视图并聚焦 #${pr.number}` : pr.url
+  card.title = onPrChip ? `在抽屉内打开 PR #${pr.number}` : pr.url
   card.setAttribute(
     'aria-label',
     `PR #${pr.number} ${pr.title}，${PR_STATUS_LABELS[pr.status]}`
