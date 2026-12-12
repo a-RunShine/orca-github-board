@@ -37,6 +37,12 @@ if [ -n "$(git ls-files)" ]; then
   fi
 fi
 
+if git grep -nE '\b(innerHTML|outerHTML|insertAdjacentHTML)\b' -- 'src/' >/dev/null 2>&1; then
+  echo "pre-commit: unsafe HTML injection API found in src/ (use textContent / dom.ts helpers):" >&2
+  git grep -nE '\b(innerHTML|outerHTML|insertAdjacentHTML)\b' -- 'src/' >&2
+  exit 1
+fi
+
 ORCA=${ORCA_CLI_COMMAND:-orca}
 if ! command -v "$ORCA" >/dev/null 2>&1; then
   echo "pre-commit: orca CLI not found. Set ORCA_CLI_COMMAND or install Orca." >&2
@@ -57,3 +63,7 @@ run() {
 run "$ORCA" plugin test .
 run "$ORCA" plugin validate .
 run "$ORCA" plugin check .
+
+if command -v tsc >/dev/null 2>&1; then
+  run tsc --noEmit --noUnusedLocals
+fi

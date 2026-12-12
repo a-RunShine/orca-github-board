@@ -8,4 +8,6 @@
 4. **术语**：界面文案是否使用 `GLOSSARY.md` 的词，没有漂移到同义词？
 5. **死代码**：改完是否留下不用的 class、导出、参数或旧样式？
 6. **验收**：票里的具体例子是否有对应的 fixture、截图或几何证据？
-7. **DOM 安全**：是否出现 `innerHTML`；SVG id 是否唯一；ResizeObserver 是否在 `AbortSignal` 上断开。
+7. **DOM 安全**：SVG id 是否唯一；ResizeObserver 是否在 `AbortSignal` 上断开（`innerHTML` 已由 `.githooks/pre-commit` 机械拦截）。
+8. **图形与连线几何**：定位 SVG/连线图的坐标须来自真实 DOM 测量（不用写死常量）；抽离到独立顶条的节点（如所属父级、关联 PR）不再向主舞台画跨轴连线；可视化布局改动需经真实 Orca 开发预览或 `scripts/shots.sh` 核对渲染。
+9. **生命周期与异步还原对称性**：`close()` 释放的监听或观察器须在 `show()` 对称重建；滚动容器内局部交互重绘须保留 `scrollLeft/scrollTop`；跨工作区还原的 UI 须在异步模型就绪后同步刷新。
