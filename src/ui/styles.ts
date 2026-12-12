@@ -2894,6 +2894,7 @@ export const STYLES = `
     gap: 8px;
     padding: 12px 14px;
     border-bottom: 1px solid var(--ghb-line-soft);
+    flex-shrink: 0;
   }
 
   .ghb-drawer-title {
@@ -2959,6 +2960,17 @@ export const STYLES = `
     overflow: auto;
     overflow-x: hidden;
     padding: 14px 16px 24px;
+  }
+
+  .ghb-drawer-status {
+    flex: 1 1 100%;
+    margin: 0;
+    font-size: 11px;
+    color: var(--ghb-muted);
+  }
+
+  .ghb-drawer-status[hidden] {
+    display: none;
   }
 
   .ghb-drawer-state {
@@ -3114,6 +3126,7 @@ export const STYLES = `
     display: none;
     gap: 4px;
     padding: 8px 14px 0;
+    flex-shrink: 0;
   }
 
   .ghb-drawer[data-layout="narrow"] .ghb-drawer-tabs {
@@ -3394,20 +3407,136 @@ export const STYLES = `
     word-break: break-all;
   }
 
-  /* --- 抽屉顶部关联关系条与跳转历史 --- */
+  /* --- 抽屉顶部局部关系图与跳转历史（#51，可视化 1 跳图替代扁平 chips） --- */
 
   .ghb-drawer-relations {
     flex: 1 1 100%;
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 4px;
     min-width: 0;
     padding-top: 4px;
+    flex-shrink: 0;
   }
 
   .ghb-drawer-relations[hidden] {
     display: none;
+  }
+
+  .ghb-drawer-graph-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 6px;
+  }
+
+  .ghb-drawer-graph-title {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--ghb-muted);
+  }
+
+  .ghb-drawer-graph-toggle {
+    flex: none;
+    padding: 2px 8px;
+    border: 1px solid var(--ghb-line);
+    border-radius: 5px;
+    background: transparent;
+    color: var(--ghb-muted);
+    font: inherit;
+    font-size: 10.5px;
+    cursor: pointer;
+  }
+
+  .ghb-drawer-graph-toggle:hover {
+    border-color: var(--ghb-accent-border);
+    color: var(--ghb-accent);
+  }
+
+  .ghb-drawer-graph-body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    gap: 8px;
+    align-items: start;
+    max-height: 160px;
+    min-height: 0;
+    overflow: auto;
+    overflow-x: hidden;
+    padding: 8px;
+    border: 1px solid var(--ghb-line-soft);
+    border-radius: 8px;
+    background: rgba(127, 127, 127, 0.04);
+  }
+
+  .ghb-drawer-graph-body[hidden] {
+    display: none;
+  }
+
+  .ghb-drawer-graph-col {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+  }
+
+  .ghb-drawer-graph-col--center {
+    align-items: center;
+    justify-content: center;
+  }
+
+  .ghb-drawer-graph-col-head {
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    color: var(--ghb-faint);
+  }
+
+  .ghb-drawer-graph-empty {
+    font-size: 10.5px;
+    color: var(--ghb-faint);
+  }
+
+  .ghb-drawer-graph-node {
+    max-width: 100%;
+  }
+
+  .ghb-drawer-graph-node--center {
+    padding: 5px 10px;
+    border: 2px solid var(--ghb-accent-border);
+    border-radius: 8px;
+    background: var(--ghb-accent-bg);
+    color: ${FOREGROUND};
+    font: inherit;
+    font-size: 11px;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 160px;
+  }
+
+  .ghb-drawer-graph-edges {
+    grid-column: 1 / -1;
+    display: block;
+    width: 100%;
+    height: 24px;
+    overflow: visible;
+  }
+
+  .ghb-drawer-graph-edge {
+    fill: none;
+    stroke-width: 1.6;
+  }
+
+  .ghb-drawer-graph-edge--hard {
+    stroke: var(--ghb-accent);
+  }
+
+  .ghb-drawer-graph-edge--soft {
+    stroke: var(--ghb-soft-line);
+    stroke-dasharray: 4 3;
   }
 
   .ghb-drawer-rel-chip {
