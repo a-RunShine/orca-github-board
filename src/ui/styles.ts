@@ -332,20 +332,30 @@ export const STYLES = `
     display: none;
   }
 
-  /* 顶部快搜与已关闭范围（#50）：本地筛选控件，摆在开关组之后、刷新之前。 */
+  /* 顶部快搜与已关闭范围（#50）：本地筛选控件，摆在开关组之后、刷新之前。
+     快搜可收缩、范围下拉限宽，340px 窄栏换行也不出现横向滚动。 */
+  .ghb-header {
+    min-width: 0;
+    overflow-x: clip;
+  }
+
   .ghb-search {
     display: inline-flex;
     align-items: center;
     gap: 0;
+    flex: 1 1 140px;
     min-width: 0;
+    max-width: 220px;
     border: 1px solid var(--ghb-line);
     border-radius: 7px;
     background: var(--ghb-surface);
   }
 
   .ghb-search-input {
-    width: 150px;
-    max-width: 38vw;
+    flex: 1 1 auto;
+    width: 100%;
+    min-width: 0;
+    max-width: none;
     padding: 3px 4px 3px 8px;
     border: 0;
     border-radius: 7px;
@@ -384,6 +394,9 @@ export const STYLES = `
     display: inline-flex;
     align-items: center;
     gap: 5px;
+    flex: none;
+    min-width: 0;
+    max-width: 100%;
     font-size: 11px;
     color: var(--ghb-muted);
     cursor: pointer;
@@ -391,7 +404,8 @@ export const STYLES = `
   }
 
   .ghb-closed-range {
-    max-width: 150px;
+    min-width: 0;
+    max-width: 132px;
     padding: 3px 6px;
     border: 1px solid var(--ghb-line);
     border-radius: 7px;
@@ -400,6 +414,16 @@ export const STYLES = `
     font: inherit;
     font-size: 11px;
     cursor: pointer;
+  }
+
+  /* 窄侧栏（面板约 340–420px）：快搜占满一行可收缩，下拉与刷新换到下一行。 */
+  .ghb-root[data-surface="panel"] .ghb-search {
+    flex: 1 1 120px;
+    max-width: 100%;
+  }
+
+  .ghb-root[data-surface="panel"] .ghb-closed-range {
+    max-width: 118px;
   }
 
   .ghb-filter-empty {
@@ -1544,7 +1568,7 @@ export const STYLES = `
 
   .ghb-wave-group-head {
     display: flex;
-    align-items: baseline;
+    align-items: center;
     gap: 8px;
     min-width: 0;
     padding: 0 0 10px;
@@ -1557,18 +1581,21 @@ export const STYLES = `
     outline-offset: 2px;
   }
 
+  /* 分组折叠箭头统一 22px 宽：span 与 button 两种形态跨分组对齐，
+     button 保留 24px 高保证窄栏可点。 */
   .ghb-group-chevron {
     flex: none;
-    width: 14px;
+    width: 22px;
     text-align: center;
     font-size: 10px;
     color: var(--ghb-muted);
   }
 
   button.ghb-group-chevron {
-    min-width: 28px;
+    min-width: 22px;
+    width: 22px;
     min-height: 24px;
-    padding: 2px 6px;
+    padding: 2px 0;
     border: 0;
     border-radius: 4px;
     background: transparent;
@@ -3615,6 +3642,8 @@ export const STYLES = `
     max-height: 176px;
     min-height: 0;
     overflow: auto;
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
     padding: 8px 10px;
     border: 1px solid var(--ghb-line-soft);
     border-radius: 8px;
@@ -3623,6 +3652,64 @@ export const STYLES = `
 
   .ghb-drawer-graph-body[hidden] {
     display: none;
+  }
+
+  /* 所属父级：层级归属单独一条，不再混进执行顺序的上游被阻堆里。 */
+  .ghb-drawer-graph-parent {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    min-width: 0;
+    margin-bottom: 8px;
+    padding: 4px 8px;
+    border: 1px solid var(--ghb-line-soft);
+    border-radius: 6px;
+    background: rgba(127, 127, 127, 0.06);
+  }
+
+  .ghb-drawer-graph-parent-label {
+    flex: none;
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    color: var(--ghb-muted);
+  }
+
+  .ghb-drawer-graph-parent .ghb-drawer-graph-node-wrap {
+    flex: 1 1 auto;
+    min-width: 120px;
+    width: auto;
+  }
+
+  /* 父级用中性描边区别于被阻的红色；已关闭节点降透明度 + 删除线 + ✓。 */
+  .ghb-drawer-graph-node--parent.ghb-rel-in {
+    color: var(--ghb-accent);
+    border-color: var(--ghb-accent-border);
+    background: var(--ghb-accent-bg-chip);
+  }
+
+  .ghb-drawer-graph-node--pr {
+    color: var(--ghb-pr-ink);
+    border-color: var(--ghb-pr-border);
+    background: var(--ghb-pr-bg);
+  }
+
+  .ghb-drawer-graph-node--soft {
+    border-style: dashed;
+  }
+
+  .ghb-drawer-graph-node--closed {
+    opacity: 0.62;
+  }
+
+  .ghb-drawer-graph-node--closed .ghb-drawer-graph-node-tag {
+    text-decoration: line-through;
+  }
+
+  .ghb-drawer-graph-node-done {
+    flex: none;
+    font-weight: 700;
   }
 
   .ghb-drawer-graph-stage {

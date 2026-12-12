@@ -400,9 +400,9 @@ test('buildLocalGraph splits upstream / center / downstream with hard vs soft to
   assert.equal(graph.total, graph.upstream.length + graph.downstream.length)
 })
 
-// --- Rendered 1-hop layout ---
+// --- Rendered 1-hop layout (parent lifted out of execution-order upstream) ---
 
-test('graph renders upstream, highlighted center and downstream bands', async () => {
+test('graph renders parent bar, execution-order upstream, highlighted center and downstream bands', async () => {
   installUiEnv()
   const drawer = await openIssue7(graphModel(), [])
   const backdrop = drawer.element as unknown as FakeElement
@@ -410,7 +410,18 @@ test('graph renders upstream, highlighted center and downstream bands', async ()
   const center = backdrop.findByClass('ghb-drawer-graph-col--center')[0]
   const down = backdrop.findByClass('ghb-drawer-graph-col--down')[0]
   assert.ok(up && center && down)
-  assert.ok(up.textContent.includes('#6'))
+  // 父级归属单独一条，不再混进上游被阻堆里。
+  const parentBar = backdrop.findByClass('ghb-drawer-graph-parent')[0]
+  assert.ok(parentBar)
+  assert.ok(parentBar.textContent.includes('#6'))
+  const parentChip = parentBar
+    .findByClass('ghb-drawer-rel-chip')
+    .find((el) => el.dataset.number === '6')
+  assert.ok(parentChip)
+  assert.equal(parentChip!.dataset.band, 'upstream')
+  assert.equal(parentChip!.dataset.edge, 'hard')
+  // 上游列只剩执行顺序的被阻。
+  assert.ok(!up.textContent.includes('#6'))
   assert.ok(up.textContent.includes('#10'))
   const centerNode = backdrop.findByClass('ghb-drawer-graph-node--center')[0]
   assert.ok(centerNode.textContent.includes('#7'))
@@ -442,6 +453,57 @@ test('hard relations draw solid edges, soft relations draw dashed edges', async 
   const dupeEdge = edges.find((el) => el.dataset.number === '12')
   assert.equal(dupeEdge?.dataset.edge, 'soft')
   assert.equal(dupeEdge?.dataset.band, 'downstream')
+})
+
+test('buildLocalGraph sorts each band by relation group then ascending number', () => {
+  const model = graphModel()
+  const seven = model.issues.find((entry) => entry.number === 7)
+  assert.ok(seven)
+  // 故意打乱：被阻 #10, #5, #3 无序；子 #9, #8 无序。
+  seven!.blockedBy = [10, 5, 3]
+  seven!.subIssues = [9, 8]
+  for (const number of [3, 5, 9]) {
+    if (!model.issues.some((entry) => entry.number === number)) {
+      model.issues.push(issue(number, `Issue ${number}`))
+    }
+  }
+  const graph = buildLocalGraph({ kind: 'issue', number: 7 }, model)
+  // 上游：父 #6 第一，被阻按编号升序。
+  assert.deepEqual(
+    graph.upstream.map((n) => n.number),
+    [6, 3, 5, 10]
+  )
+  // 下游：子组优先且升序，阻塞随后。
+  const downNumbers = graph.downstream
+    .filter((n) => n.kind !== 'cross')
+    .map((n) => n.number)
+  assert.deepEqual(downNumbers.slice(0, 3), [8, 9, 11])
+})
+
+test('closed blockers render muted with a done marker', async () => {
+  installUiEnv()
+  const model = graphModel()
+  const blocker = model.issues.find((entry) => entry.number === 10)
+  assert.ok(blocker)
+  blocker!.state = 'closed'
+  const drawer = await openIssue7(model, [])
+  const backdrop = drawer.element as unknown as FakeElement
+  const chip = backdrop
+    .findByClass('ghb-drawer-rel-chip')
+    .find((el) => el.dataset.number === '10')
+  assert.ok(chip)
+  assert.equal(chip!.dataset.state, 'closed')
+  assert.ok(chip!.classList.contains('ghb-drawer-graph-node--closed'))
+  assert.ok(chip!.textContent.includes('✓'))
+  // PR 与软关系有各自的视觉区分。
+  const prChip = backdrop
+    .findByClass('ghb-drawer-rel-chip')
+    .find((el) => el.dataset.kind === 'pr' && el.dataset.number === '21')
+  assert.ok(prChip!.classList.contains('ghb-drawer-graph-node--pr'))
+  const dupeChip = backdrop
+    .findByClass('ghb-drawer-rel-chip')
+    .find((el) => el.dataset.number === '12')
+  assert.ok(dupeChip!.classList.contains('ghb-drawer-graph-node--soft'))
 })
 
 // --- In-drawer navigation + history ---

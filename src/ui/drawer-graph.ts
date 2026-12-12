@@ -20,6 +20,8 @@ export type GraphNode = {
   title: string
   tone: GraphTone
   band: GraphBand
+  /** Closed (or merged) items render muted with a ✓ marker. */
+  closed?: boolean
 }
 
 export type LocalGraph = {
@@ -70,6 +72,38 @@ function prTitle(model: BoardModel, number: number): string {
   return model.prs.find((entry) => entry.number === number)?.title ?? ''
 }
 
+function issueClosed(model: BoardModel | null | undefined, number: number): boolean {
+  return model?.issues.find((entry) => entry.number === number)?.state === 'closed'
+}
+
+function prClosed(model: BoardModel | null | undefined, number: number): boolean {
+  const state = model?.prs.find((entry) => entry.number === number)?.state
+  return state === 'closed' || state === 'merged'
+}
+
+const UPSTREAM_RANK: Record<string, number> = { '父': 0, '被阻': 1, '跨仓阻': 2 }
+const DOWNSTREAM_RANK: Record<string, number> = {
+  '子': 0,
+  '阻塞': 1,
+  '关闭': 2,
+  PR: 3,
+  '同题PR': 3,
+  '重复': 4,
+  '相关': 5,
+  '跨仓': 6
+}
+
+function sortGraphNodes(nodes: GraphNode[], rank: Record<string, number>): GraphNode[] {
+  return [...nodes].sort((a, b) => {
+    const rankDiff = (rank[a.prefix] ?? 99) - (rank[b.prefix] ?? 99)
+    if (rankDiff !== 0) return rankDiff
+    const aNum = a.number ?? Number.POSITIVE_INFINITY
+    const bNum = b.number ?? Number.POSITIVE_INFINITY
+    if (aNum !== bNum) return aNum - bNum
+    return (a.ref ?? '').localeCompare(b.ref ?? '')
+  })
+}
+
 /**
  * Pure 1-hop graph builder: splits the drawer's direct relations into
  * upstream (parent / blockedBy / cross-repo blockers) → center →
@@ -115,7 +149,8 @@ export function buildLocalGraph(item: GraphItem, model: BoardModel | null): Loca
         prefix: '父',
         title: issueTitle(model, node.parent),
         tone: 'hard',
-        band: 'upstream'
+        band: 'upstream',
+        closed: issueClosed(model, node.parent)
       })
     }
     for (const number of node.blockedBy) {
@@ -126,7 +161,8 @@ export function buildLocalGraph(item: GraphItem, model: BoardModel | null): Loca
         prefix: '被阻',
         title: issueTitle(model, number),
         tone: 'hard',
-        band: 'upstream'
+        band: 'upstream',
+        closed: issueClosed(model, number)
       })
     }
     const seenCross = new Set<string>()
@@ -157,7 +193,8 @@ export function buildLocalGraph(item: GraphItem, model: BoardModel | null): Loca
         prefix: '子',
         title: issueTitle(model, number),
         tone: 'hard',
-        band: 'downstream'
+        band: 'downstream',
+        closed: issueClosed(model, number)
       })
     }
     for (const number of node.blocking) {
@@ -168,7 +205,8 @@ export function buildLocalGraph(item: GraphItem, model: BoardModel | null): Loca
         prefix: '阻塞',
         title: issueTitle(model, number),
         tone: 'hard',
-        band: 'downstream'
+        band: 'downstream',
+        closed: issueClosed(model, number)
       })
     }
     for (const number of node.closedByPrs) {
@@ -179,7 +217,8 @@ export function buildLocalGraph(item: GraphItem, model: BoardModel | null): Loca
         prefix: 'PR',
         title: prTitle(model, number),
         tone: 'hard',
-        band: 'downstream'
+        band: 'downstream',
+        closed: prClosed(model, number)
       })
     }
     if (node.duplicateOf !== null) {
@@ -190,7 +229,8 @@ export function buildLocalGraph(item: GraphItem, model: BoardModel | null): Loca
         prefix: '重复',
         title: issueTitle(model, node.duplicateOf),
         tone: 'soft',
-        band: 'downstream'
+        band: 'downstream',
+        closed: issueClosed(model, node.duplicateOf)
       })
     }
     for (const number of node.relatesTo) {
@@ -201,7 +241,8 @@ export function buildLocalGraph(item: GraphItem, model: BoardModel | null): Loca
         prefix: '相关',
         title: issueTitle(model, number),
         tone: 'soft',
-        band: 'downstream'
+        band: 'downstream',
+        closed: issueClosed(model, number)
       })
     }
     const seenDown = new Set<string>()
@@ -235,7 +276,8 @@ export function buildLocalGraph(item: GraphItem, model: BoardModel | null): Loca
         prefix: '关闭',
         title: issueTitle(model, number),
         tone: 'hard',
-        band: 'downstream'
+        band: 'downstream',
+        closed: issueClosed(model, number)
       })
     }
     for (const number of node.sameIssuePrs) {
@@ -246,7 +288,8 @@ export function buildLocalGraph(item: GraphItem, model: BoardModel | null): Loca
         prefix: '同题PR',
         title: prTitle(model, number),
         tone: 'hard',
-        band: 'downstream'
+        band: 'downstream',
+        closed: prClosed(model, number)
       })
     }
     const seen = new Set<string>()
@@ -270,6 +313,7 @@ export function buildLocalGraph(item: GraphItem, model: BoardModel | null): Loca
 
   // 同一编号可能同时出现在上下游两带（如 parent 又被 blockedBy，或 duplicateOf 又在 relatesTo）：
   // 按 key 去重，上游优先，保证同一张图里一个节点只渲染一次。
+  // 去重后再按“关系组 → 编号”稳定排序，避免 #4, #5, #3 这类随机顺序。
   const seenUp = new Set<string>()
   const dedupedUpstream = upstream.filter((node) => {
     if (seenUp.has(node.key)) return false
@@ -283,11 +327,14 @@ export function buildLocalGraph(item: GraphItem, model: BoardModel | null): Loca
     return true
   })
 
+  const sortedUpstream = sortGraphNodes(dedupedUpstream, UPSTREAM_RANK)
+  const sortedDownstream = sortGraphNodes(dedupedDownstream, DOWNSTREAM_RANK)
+
   return {
-    upstream: dedupedUpstream,
+    upstream: sortedUpstream,
     center,
-    downstream: dedupedDownstream,
-    total: dedupedUpstream.length + dedupedDownstream.length
+    downstream: sortedDownstream,
+    total: sortedUpstream.length + sortedDownstream.length
   }
 }
 
@@ -319,21 +366,7 @@ function nextOrderChildren(
   if (!entry) return []
   const children: GraphNode[] = []
   const added = new Set<string>()
-  for (const num of entry.blocking) {
-    const key = `issue-${num}`
-    if (seenKeys.has(key) || added.has(key)) continue
-    added.add(key)
-    children.push({
-      key,
-      kind: 'issue',
-      number: num,
-      prefix: '阻塞',
-      title: issueTitle(model, num),
-      tone: 'hard',
-      band: 'downstream'
-    })
-  }
-  for (const num of entry.subIssues) {
+  for (const num of [...entry.subIssues].sort((a, b) => a - b)) {
     const key = `issue-${num}`
     if (seenKeys.has(key) || added.has(key)) continue
     added.add(key)
@@ -344,18 +377,42 @@ function nextOrderChildren(
       prefix: '子',
       title: issueTitle(model, num),
       tone: 'hard',
-      band: 'downstream'
+      band: 'downstream',
+      closed: issueClosed(model, num)
     })
   }
-  return children
+  for (const num of [...entry.blocking].sort((a, b) => a - b)) {
+    const key = `issue-${num}`
+    if (seenKeys.has(key) || added.has(key)) continue
+    added.add(key)
+    children.push({
+      key,
+      kind: 'issue',
+      number: num,
+      prefix: '阻塞',
+      title: issueTitle(model, num),
+      tone: 'hard',
+      band: 'downstream',
+      closed: issueClosed(model, num)
+    })
+  }
+  return sortGraphNodes(children, DOWNSTREAM_RANK)
 }
 
 /**
  * Renders the 局部关系图 into `host`: a header row with the 收起/展开
- * toggle plus a horizontally scrollable stage (upstream → center →
- * wave-1 downstream → progressively expanded next-wave columns) with
- * real cubic-Bezier SVG connectors measured against node positions
- * (solid = 硬关系, dashed = 软关系).
+ * toggle, a dedicated 所属父级 bar on top (hierarchy, not execution
+ * order), plus a horizontally scrollable stage (execution-order upstream
+ * → center → wave-1 downstream → progressively expanded next-wave
+ * columns) with real cubic-Bezier SVG connectors measured against node
+ * positions (solid = 硬关系, dashed = 软关系).
+ *
+ * `buildLocalGraph` keeps returning parent nodes inside `upstream` for
+ * backward compatibility; this renderer visually lifts them out of the
+ * 上游 column into the parent bar. Parent chips keep
+ * `ghb-drawer-rel-chip`, `data-band="upstream"` and `data-edge="hard"`,
+ * and parent edges keep their `data-band`/`data-edge` path attributes,
+ * so edge counts and navigation history stay intact.
  */
 export function renderLocalGraph(host: HTMLElement, options: RenderLocalGraphOptions): void {
   const { graph, model, collapsed, onNavigate, onOpenExternal, onToggle } = options
@@ -401,7 +458,12 @@ export function renderLocalGraph(host: HTMLElement, options: RenderLocalGraphOpt
   const body = element('div', 'ghb-drawer-graph-body')
   body.hidden = collapsed
 
-  const hasUp = graph.upstream.length > 0
+  // Hierarchy (父) is not execution order: lift it out of the 上游 column
+  // into a dedicated bar, while keeping the builder output untouched.
+  const parentNodes = graph.upstream.filter((node) => node.prefix === '父')
+  const execUpstream = graph.upstream.filter((node) => node.prefix !== '父')
+  const hasParent = parentNodes.length > 0
+  const hasUp = execUpstream.length > 0
   const hasDown = graph.downstream.length > 0
 
   type EdgeLink = {
@@ -464,6 +526,13 @@ export function renderLocalGraph(host: HTMLElement, options: RenderLocalGraphOpt
 
   const paintNode = (node: GraphNode, bandClass: string, allowExpand: boolean): HTMLElement => {
     const wrap = element('div', 'ghb-drawer-graph-node-wrap')
+    const closed =
+      node.closed ??
+      (node.kind === 'issue' && node.number !== undefined
+        ? issueClosed(model, node.number)
+        : node.kind === 'pr' && node.number !== undefined
+          ? prClosed(model, node.number)
+          : false)
     let chip: HTMLElement
     if (node.kind === 'cross') {
       chip = element(
@@ -476,6 +545,8 @@ export function renderLocalGraph(host: HTMLElement, options: RenderLocalGraphOpt
       chip.dataset.band = node.band
       chip.dataset.edge = node.tone
       chip.classList.add(bandClass)
+      if (node.tone === 'soft') chip.classList.add('ghb-drawer-graph-node--soft')
+      if (node.crossKind === 'pr') chip.classList.add('ghb-drawer-graph-node--pr')
       const kindLabel = node.crossKind === 'pr' ? 'PR' : 'issue'
       chip.title = `${node.ref}（跨仓库${kindLabel}关联，点击在外部浏览器打开）`
       chip.setAttribute('aria-label', `${node.ref}（跨仓库${kindLabel}，在外部打开）`)
@@ -493,16 +564,25 @@ export function renderLocalGraph(host: HTMLElement, options: RenderLocalGraphOpt
       chip.dataset.number = String(node.number ?? '')
       chip.dataset.band = node.band
       chip.dataset.edge = node.tone
+      chip.dataset.state = closed ? 'closed' : 'open'
       chip.classList.add(bandClass)
+      if (node.prefix === '父') chip.classList.add('ghb-drawer-graph-node--parent')
+      else if (node.kind === 'pr') chip.classList.add('ghb-drawer-graph-node--pr')
+      if (node.tone === 'soft') chip.classList.add('ghb-drawer-graph-node--soft')
+      if (closed) chip.classList.add('ghb-drawer-graph-node--closed')
       chip.append(
         element('span', 'ghb-drawer-graph-node-tag', `${node.prefix} #${node.number}`)
       )
       if (node.title) {
         chip.append(element('span', 'ghb-drawer-graph-node-text', node.title))
       }
+      if (closed) {
+        chip.append(element('span', 'ghb-drawer-graph-node-done', '✓'))
+      }
       const label = nodeLabel(node)
-      chip.title = `${label}（点击在抽屉内打开）`
-      chip.setAttribute('aria-label', `${label}（点击在抽屉内打开）`)
+      const stateSuffix = closed ? '（已关闭）' : ''
+      chip.title = `${label}${stateSuffix}（点击在抽屉内打开）`
+      chip.setAttribute('aria-label', `${label}${stateSuffix}（点击在抽屉内打开）`)
       const targetKind = node.kind === 'pr' ? 'pr' : 'issue'
       const targetNumber = node.number ?? 0
       chip.addEventListener('click', () => onNavigate(targetKind, targetNumber))
@@ -538,14 +618,24 @@ export function renderLocalGraph(host: HTMLElement, options: RenderLocalGraphOpt
     return wrap
   }
 
+  let parentBar: HTMLElement | null = null
+  if (hasParent) {
+    parentBar = element('div', 'ghb-drawer-graph-parent')
+    parentBar.dataset.band = 'upstream'
+    parentBar.append(element('span', 'ghb-drawer-graph-parent-label', '所属父级'))
+    for (const node of parentNodes) {
+      parentBar.append(paintNode(node, 'ghb-drawer-graph-node--parent', false))
+    }
+  }
+
   const upCol = element('div', 'ghb-drawer-graph-col ghb-drawer-graph-col--up')
   upCol.dataset.band = 'upstream'
   upCol.dataset.empty = hasUp ? 'false' : 'true'
-  upCol.append(element('span', 'ghb-drawer-graph-col-head', `上游 ${graph.upstream.length}`))
+  upCol.append(element('span', 'ghb-drawer-graph-col-head', `上游 · 被阻 ${execUpstream.length}`))
   if (!hasUp) {
     upCol.append(element('span', 'ghb-drawer-graph-empty', '无'))
   } else {
-    for (const node of graph.upstream) {
+    for (const node of execUpstream) {
       upCol.append(paintNode(node, 'ghb-drawer-graph-node--up', false))
     }
   }
@@ -598,7 +688,16 @@ export function renderLocalGraph(host: HTMLElement, options: RenderLocalGraphOpt
   const svg = svgElement('svg', 'ghb-drawer-graph-edges')
   svg.setAttribute('aria-hidden', 'true')
   const allEdges: EdgeLink[] = [
-    ...graph.upstream.map((node) => ({
+    // Hierarchy edges (parent bar → center) keep data-band="upstream" /
+    // data-edge="hard" so counts and existing assertions stay intact; only
+    // their visual anchor moves out of the execution-order column.
+    ...parentNodes.map((node) => ({
+      sourceKey: node.key,
+      target: node,
+      tone: node.tone,
+      band: 'upstream' as const
+    })),
+    ...execUpstream.map((node) => ({
       sourceKey: node.key,
       target: node,
       tone: node.tone,
@@ -676,6 +775,7 @@ export function renderLocalGraph(host: HTMLElement, options: RenderLocalGraphOpt
   }
 
   stage.append(svg, upCol, centerCol, downCol, ...extraCols)
+  if (parentBar) body.append(parentBar)
   body.append(stage)
   host.append(body)
 
