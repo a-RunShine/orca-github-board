@@ -11,3 +11,5 @@
 2026-12-07：仓库根目录的 agent 说明文件是 `AGENTS.md`。
 
 2026-12-07：本 wiki 的位置是 `docs/wiki/`，和 `docs/agents/` 并列。用户已确认。
+
+2026-12-12：编排代码评审约定：通过 Orca orchestration 派发评审 worker 时，要求其把完整评审报告写入指定 scratch 文件路径再发 `worker_done`，避免长报告被 `worker-read` 截断导致多轮追问；同时在 `.githooks/pre-commit` 中机械拦截 `innerHTML`/`outerHTML`/`insertAdjacentHTML` 并在本机具备 `tsc` 时运行未使用局部变量检查。
