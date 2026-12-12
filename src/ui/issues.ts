@@ -49,6 +49,10 @@ export type IssueViewOptions = {
   onIssueOpen?: (issue: IssueNode) => void
   /** Called by a row's PR chip; the board switches to the PR view and focuses it. */
   onPrChip?: (number: number) => void
+  /** Groups the user collapsed; keys are `epic:<root>`, feature keys, or `orphan`. Default: all expanded. */
+  collapsedGroups?: Set<string>
+  /** Called when a group head toggles; the board persists it per workspace. */
+  onToggleGroup?: (key: string) => void
 }
 
 /**
@@ -96,18 +100,6 @@ type InteractionOptions = {
 export function renderIssueView(model: BoardModel, options: IssueViewOptions): HTMLElement {
   const view = element('div', 'ghb-issue-view')
   view.dataset.narrow = options.surface === 'panel' ? 'true' : 'false'
-  const toolbar = element('div', 'ghb-issue-toolbar')
-  const hidden = model.counts.hiddenIssues
-  toolbar.append(
-    element(
-      'span',
-      'ghb-issue-scope',
-      hidden > 0
-        ? `共 ${model.issues.length} 个 issue · 已隐藏 ${hidden} 个`
-        : `共 ${model.issues.length} 个 issue`
-    )
-  )
-  view.append(toolbar)
 
   const tree = element('div', 'ghb-tree')
   const content = element('div', 'ghb-tree-content')
@@ -164,21 +156,6 @@ export function renderIssueView(model: BoardModel, options: IssueViewOptions): H
   view.dataset.lines = options.lines === true ? 'true' : 'false'
   view.dataset.rail = railOn ? 'true' : 'false'
 
-  // The legend describes what is actually drawn: a persisted toggle on a narrow
-  // page must not advertise lines or a rail the layout is not showing.
-  const legend = element('p', 'ghb-issue-legend')
-  const updateLegend = (): void => {
-    const linesOn = options.lines === true && isWidePage()
-    const text = linesOn
-      ? '红色线 = 谁阻塞它 · 蓝色线 = 它阻塞谁 · 每次只画悬停或钉住的那一行 · 钉住后滚动时线不消失'
-      : '红色 chip = 被 #x 阻塞 · 蓝色 chip = 阻塞 #x · 灰色 chip = 重复 / 相关 · 悬停或聚焦一行高亮相关行'
-    legend.textContent = railOn
-      ? `${text} · 依赖轨道 = 所有阻塞边，悬停一行高亮它的边`
-      : text
-  }
-  updateLegend()
-  view.append(legend)
-
   const deferred = (run: () => void): (() => void) => {
     let queued = false
     return () => {
@@ -226,8 +203,6 @@ export function renderIssueView(model: BoardModel, options: IssueViewOptions): H
     }
     const wideValue = wide ? 'true' : 'false'
     if (view.dataset.wide !== wideValue) view.dataset.wide = wideValue
-    // The legend and the gutter both follow the effective wide mode.
-    updateLegend()
     paint()
   }
   // Measure first, so the gutter flag is set before the first paint frame.
@@ -258,6 +233,13 @@ function renderGroup(
 ): HTMLElement {
   const section = element('section', 'ghb-issue-group')
   section.dataset.kind = group.kind
+  section.dataset.key = group.key
+
+  const collapsed = options.collapsedGroups?.has(group.key) === true
+  if (collapsed) section.dataset.collapsed = 'true'
+  const toggle = (): void => {
+    options.onToggleGroup?.(group.key)
+  }
 
   const head = element('div', 'ghb-issue-group-head')
   const rootNumber = group.kind === 'epic' ? epicRoot(group.key) : null
@@ -265,21 +247,50 @@ function renderGroup(
   let rowNumbers = group.issueNumbers
 
   if (rootIssue) {
+    // The head doubles as the epic's own row: keep its open behaviour and hang
+    // the collapse toggle on a dedicated chevron button, so opening the epic
+    // and collapsing its children stay separate actions.
+    const chevron = element('button', 'ghb-group-chevron', collapsed ? '▸' : '▾')
+    chevron.type = 'button'
+    chevron.title = collapsed ? '展开该分组' : '折叠该分组'
+    chevron.setAttribute('aria-label', collapsed ? `展开 ${group.title}` : `折叠 ${group.title}`)
+    chevron.setAttribute('aria-expanded', collapsed ? 'false' : 'true')
+    chevron.addEventListener('click', (event) => {
+      event.stopPropagation()
+      toggle()
+    })
+    chevron.addEventListener('keydown', (event) => {
+      event.stopPropagation()
+    })
     head.classList.add('ghb-issue-row', 'ghb-group-root')
+    // Chevron first so it stays at the head's start; the row fill appends after it.
+    head.append(chevron)
     fillIssueRow(head, rootIssue, 0, model, byNumber, options, interactions)
     rowNumbers = group.issueNumbers.filter((number) => number !== rootIssue.number)
   } else {
+    head.setAttribute('role', 'button')
+    head.tabIndex = 0
+    head.setAttribute('aria-expanded', collapsed ? 'false' : 'true')
+    head.title = collapsed ? '展开该分组' : '折叠该分组'
     head.append(
+      element('span', 'ghb-group-chevron', collapsed ? '▸' : '▾'),
       element('span', 'ghb-group-marker', group.kind === 'epic' ? '#' : '⌂'),
       element('span', 'ghb-group-title', group.title)
     )
     head.append(element('span', 'ghb-group-count', `${group.issueNumbers.length} 个 issue`))
     const docButton = groupDocButton(group.docPath, group.docLabel, model.workspaceId)
     if (docButton) head.append(docButton)
+    head.addEventListener('click', toggle)
+    head.addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter' && event.key !== ' ') return
+      event.preventDefault()
+      toggle()
+    })
   }
   section.append(head)
 
   const rows = element('div', 'ghb-issue-group-rows')
+  rows.hidden = collapsed
   for (const number of rowNumbers) {
     const issue = byNumber.get(number)
     if (!issue) continue
@@ -290,7 +301,9 @@ function renderGroup(
   if (rows.childElementCount > 0) {
     section.append(rows)
   } else if (group.issueNumbers.length === 0 && model.source === 'local') {
-    section.append(element('div', 'ghb-group-empty', localGroupEmptyText(group.hiddenCount)))
+    const empty = element('div', 'ghb-group-empty', localGroupEmptyText(group.hiddenCount))
+    empty.hidden = collapsed
+    section.append(empty)
   }
   for (const number of group.issueNumbers) grouped.add(number)
   return section
@@ -306,14 +319,32 @@ function renderLeftovers(
 ): HTMLElement {
   const section = element('section', 'ghb-issue-group')
   section.dataset.kind = 'orphan'
+  section.dataset.key = 'orphan'
+  const collapsed = options.collapsedGroups?.has('orphan') === true
+  if (collapsed) section.dataset.collapsed = 'true'
   const head = element('div', 'ghb-issue-group-head')
+  head.setAttribute('role', 'button')
+  head.tabIndex = 0
+  head.setAttribute('aria-expanded', collapsed ? 'false' : 'true')
+  head.title = collapsed ? '展开该分组' : '折叠该分组'
   head.append(
+    element('span', 'ghb-group-chevron', collapsed ? '▸' : '▾'),
     element('span', 'ghb-group-marker', '⌂'),
     element('span', 'ghb-group-title', '其他 issue'),
     element('span', 'ghb-group-count', `${issues.length} 个 issue`)
   )
+  const toggle = (): void => {
+    options.onToggleGroup?.('orphan')
+  }
+  head.addEventListener('click', toggle)
+  head.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter' && event.key !== ' ') return
+    event.preventDefault()
+    toggle()
+  })
   section.append(head)
   const rows = element('div', 'ghb-issue-group-rows')
+  rows.hidden = collapsed
   for (const issue of issues) {
     const row = element('div', 'ghb-issue-row')
     fillIssueRow(row, issue, depthOf(issue, byNumber), model, byNumber, options, interactions)
@@ -345,6 +376,8 @@ function fillIssueRow(
 ): void {
   const displayId = issueDisplayId(issue)
   row.dataset.issue = String(issue.number)
+  // 已关闭行降透明度（样式表 `.ghb-issue-row[data-state="closed"]`），与波次行一致。
+  row.dataset.state = issue.state
   row.style.setProperty('--depth', String(depth))
   row.setAttribute('role', 'button')
   row.tabIndex = 0

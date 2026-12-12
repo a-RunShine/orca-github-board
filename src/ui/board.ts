@@ -11,6 +11,14 @@ import {
   filterBoardByFeature,
   resolveFeatureFilter
 } from './feature-filter.ts'
+import {
+  applyBoardFilters,
+  boardFilterEmptyText,
+  CLOSED_RANGE_OPTIONS,
+  closedRangeNeedsFetch,
+  isBoardFilterActive,
+  normalizeSearchQuery
+} from './board-filter.ts'
 import { formatWait } from './labels.ts'
 import {
   normalizeIssueFocus,
@@ -23,6 +31,11 @@ import { renderWaveView } from './waves.ts'
 import { followTheme, installFrameStyles } from './styles.ts'
 import { BOARD_TITLE } from './title.ts'
 import { shouldFollowWorkspace } from './workspace-follow.ts'
+import {
+  closedRangeFromShowClosed,
+  createWorkspaceSessionStore,
+  type ClosedRange
+} from './workspace-session.ts'
 import {
   currentLayout,
   emptyViewState,
@@ -60,7 +73,9 @@ type Elements = {
   follow: HTMLButtonElement
   demo: HTMLElement
   refresh: HTMLButtonElement
-  showClosed: HTMLInputElement
+  search: HTMLInputElement
+  searchClear: HTMLButtonElement
+  closedRange: HTMLSelectElement
   issueLinesLabel: HTMLLabelElement
   issueLines: HTMLInputElement
   issueRailLabel: HTMLLabelElement
@@ -178,27 +193,41 @@ function buildShell(root: HTMLElement, surface: BoardSurface): Elements {
   railLabel.title = '宽页依赖树：右侧轨道同时画出所有阻塞边，悬停一行时高亮它的边'
   railLabel.hidden = true
 
-  const toggleLabel = el('label', 'ghb-toggle')
-  const showClosed = el('input', 'ghb-toggle-input')
-  showClosed.type = 'checkbox'
-  toggleLabel.append(showClosed, el('span', '', '显示已关闭'))
+  const searchWrap = el('span', 'ghb-search')
+  const search = el('input', 'ghb-search-input')
+  search.type = 'search'
+  search.placeholder = '搜索 #编号 / 标题'
+  search.setAttribute('aria-label', '按编号或标题筛选')
+  const searchClear = el('button', 'ghb-search-clear', '×')
+  searchClear.type = 'button'
+  searchClear.title = '清空搜索'
+  searchClear.setAttribute('aria-label', '清空搜索')
+  searchClear.hidden = true
+  searchWrap.append(search, searchClear)
+
+  const closedRangeWrap = el('label', 'ghb-closed-range-wrap')
+  const closedRange = el('select', 'ghb-closed-range')
+  closedRange.setAttribute('aria-label', '已关闭范围')
+  closedRange.title = '已关闭范围'
+  for (const option of CLOSED_RANGE_OPTIONS) {
+    const node = el('option', '', option.text)
+    node.value = option.value
+    closedRange.append(node)
+  }
+  closedRange.value = 'open'
+  closedRangeWrap.append(closedRange)
 
   const refresh = el('button', 'ghb-refresh', '刷新')
   refresh.type = 'button'
   refresh.setAttribute('aria-label', '刷新')
 
-  header.append(
-    heading,
-    switches,
-    demo,
-    repo,
-    pinned,
-    follow,
-    linesLabel,
-    railLabel,
-    toggleLabel,
-    refresh
-  )
+  const headTop = el('div', 'ghb-head-top')
+  headTop.append(heading, demo, repo, pinned, follow, refresh)
+
+  const headFilter = el('div', 'ghb-head-filter')
+  headFilter.append(searchWrap, closedRangeWrap, linesLabel, railLabel)
+
+  header.append(headTop, switches, headFilter)
 
   const body = el('main', 'ghb-body')
   body.setAttribute('aria-live', 'polite')
@@ -211,7 +240,9 @@ function buildShell(root: HTMLElement, surface: BoardSurface): Elements {
     follow,
     demo,
     refresh,
-    showClosed,
+    search,
+    searchClear,
+    closedRange,
     issueLinesLabel: linesLabel,
     issueLines,
     issueRailLabel: railLabel,
@@ -359,7 +390,11 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
   )
   root.append(drawer.element)
   let selectedFeature = ALL_FEATURES_KEY
-  let showClosed = false
+  let closedRange: ClosedRange = 'open'
+  // 按工作区隔离的会话状态（#48）：抽屉快照、搜索词、已关闭范围与分组折叠。
+  const sessions = createWorkspaceSessionStore()
+  let searchQuery = ''
+  let collapsedGroups = new Set<string>()
   let jumpNotice: JumpNotice | null = null
   let busy = false
   let timer: ReturnType<typeof setInterval> | null = null
@@ -385,8 +420,23 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
   }
 
   elements.refresh.addEventListener('click', retry)
-  elements.showClosed.addEventListener('change', () => {
-    showClosed = elements.showClosed.checked
+  // 快搜只筛已加载的数据：输入即重画，不请求远端；范围变化才重新拉取。
+  elements.search.addEventListener('input', () => {
+    searchQuery = elements.search.value
+    elements.searchClear.hidden = normalizeSearchQuery(searchQuery) === ''
+    persistWorkspaceUiState()
+    if (current) paintBody()
+  })
+  elements.searchClear.addEventListener('click', () => {
+    elements.search.value = ''
+    searchQuery = ''
+    elements.searchClear.hidden = true
+    persistWorkspaceUiState()
+    if (current) paintBody()
+  })
+  elements.closedRange.addEventListener('change', () => {
+    closedRange = elements.closedRange.value as ClosedRange
+    persistWorkspaceUiState()
     void load()
   })
   elements.sourceButtons.github.addEventListener('click', () => void chooseSource('github'))
@@ -525,12 +575,18 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
   }
 
   async function syncShowClosed(): Promise<void> {
+    // 全局开关只做初次默认值：开 = 全部已关闭；已有会话状态的工作区保留自己的范围。
     try {
-      showClosed = (await orca.settings.get('showClosed')) === true
+      const id = currentSessionId()
+      if (sessions.has(id)) {
+        elements.closedRange.value = closedRange
+        return
+      }
+      closedRange = closedRangeFromShowClosed((await orca.settings.get('showClosed')) === true)
     } catch {
-      showClosed = false
+      closedRange = 'open'
     }
-    elements.showClosed.checked = showClosed
+    elements.closedRange.value = closedRange
   }
 
   async function readOverrideSetting(): Promise<string> {
@@ -547,6 +603,40 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
     const pinned = activeSource !== 'local' && followsWorkspace && overrideRepo !== ''
     elements.pinned.hidden = !pinned
     elements.follow.hidden = !pinned
+  }
+
+  /** The session bucket for the current workspace (panel follows focus, editor stays bound). */
+  function currentSessionId(): string | null {
+    if (followsWorkspace) return currentWorkspaceId
+    return boundWorkspaceId ?? currentWorkspaceId
+  }
+
+  /** 暂存当前工作区的抽屉、搜索、已关闭范围与折叠分组，供切回时还原。 */
+  function persistWorkspaceUiState(id: string | null = currentSessionId()): void {
+    sessions.save(id, {
+      drawerSnapshot: drawer.getSnapshot(),
+      searchQuery,
+      closedRange,
+      collapsedGroups: new Set(collapsedGroups)
+    })
+  }
+
+  /** 恢复目标工作区的会话状态；从未见过的工作区回到默认并关闭残留抽屉。 */
+  function restoreWorkspaceUiState(id: string | null): void {
+    const stored = sessions.restore(id)
+    searchQuery = stored.searchQuery
+    collapsedGroups = new Set(stored.collapsedGroups)
+    closedRange = stored.closedRange
+    elements.search.value = searchQuery
+    elements.searchClear.hidden = normalizeSearchQuery(searchQuery) === ''
+    elements.closedRange.value = closedRange
+    drawer.restoreSnapshot(stored.drawerSnapshot)
+  }
+
+  /** 同工作区内数据源或仓库覆盖变化：抽屉历史不再兼容，直接关闭并清空。 */
+  function clearWorkspaceDrawer(id: string | null): void {
+    drawer.close()
+    sessions.clearDrawer(id)
   }
 
   async function unfixRepo(): Promise<void> {
@@ -567,6 +657,8 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
     // The settings event can arrive after `unfixRepo` already applied the same value.
     if (next === overrideRepo) return
     overrideRepo = next
+    // 仓库覆盖变化后旧抽屉内容不再属于当前仓库：立即关闭并清空历史。
+    clearWorkspaceDrawer(currentSessionId())
     renderPinned()
     await load({ reset: true })
   }
@@ -603,11 +695,16 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
     renderPinned()
 
     const previousId = currentWorkspaceId
-    currentWorkspaceId = nextId
     const nextStoredSource = nextId !== null ? await readStoredDataSource(orca.storage, nextId) : null
     if (seq !== workspaceSeq) return
     if (shouldFollowWorkspace(previousId, nextId, override, activeSource, nextStoredSource)) {
+      // 先暂存离开的工作区，再恢复目标工作区：B 没抽屉就立即关闭，A 的内容绝不残留。
+      persistWorkspaceUiState(previousId)
+      currentWorkspaceId = nextId
+      restoreWorkspaceUiState(nextId)
       await load({ reset: true })
+    } else {
+      currentWorkspaceId = nextId
     }
   }
 
@@ -619,6 +716,8 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
   async function chooseSource(source: DataSource): Promise<void> {
     if (current?.demo) return
     const workspaceId = targetWorkspaceId()
+    // 数据源切换后旧抽屉内容不再兼容：立即关闭并清空该工作区的抽屉快照。
+    clearWorkspaceDrawer(currentSessionId())
     activeSource = source
     if (source === 'local' && state.view !== 'issue') {
       state = switchView(state, 'issue')
@@ -805,7 +904,9 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
 
   function paintBody(): void {
     if (!current) return
-    const model = filterBoardByFeature(current, selectedFeature)
+    const scoped = filterBoardByFeature(current, selectedFeature)
+    const filterOptions = { searchQuery, closedRange }
+    const model = applyBoardFilters(scoped, filterOptions)
 
     paintAbort?.abort()
     paintAbort = new AbortController()
@@ -836,15 +937,25 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
       elements.body.replaceChildren(...children)
       return
     }
+    const hiddenPart =
+      model.counts.hiddenIssues > 0 ? ` · 已隐藏 ${model.counts.hiddenIssues}` : ''
     children.push(
       el(
         'p',
         'ghb-counts',
         isLocal
-          ? `开放 issue ${model.counts.openIssues} · 刷新于 ${formatTime(model.fetchedAt)}`
-          : `开放 issue ${model.counts.openIssues} · 开放 PR ${model.counts.openPrs} · 刷新于 ${formatTime(model.fetchedAt)}`
+          ? `开放 issue ${model.counts.openIssues}${hiddenPart} · 刷新于 ${formatTime(model.fetchedAt)}`
+          : `开放 issue ${model.counts.openIssues} · 开放 PR ${model.counts.openPrs}${hiddenPart} · 刷新于 ${formatTime(model.fetchedAt)}`
       )
     )
+    // 本地筛选有、筛后无：给明确的“无匹配”提示，而不是各视图的空仓库文案。
+    const visibleCount = state.view === 'issue' ? model.issues.length : model.prs.length
+    const scopedCount = state.view === 'issue' ? scoped.issues.length : scoped.prs.length
+    if (visibleCount === 0 && scopedCount > 0 && isBoardFilterActive(filterOptions)) {
+      children.push(renderFilterEmpty(filterOptions))
+      elements.body.replaceChildren(...children)
+      return
+    }
     children.push(
       state.view === 'issue'
         ? renderIssueSection(model, options.surface, signal)
@@ -854,6 +965,27 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
     elements.body.replaceChildren(...children)
   }
 
+  /** 筛选结果为空的提示，附带一键清空。 */
+  function renderFilterEmpty(options: { searchQuery: string; closedRange: ClosedRange }): HTMLElement {
+    const copy = boardFilterEmptyText(options)
+    const box = el('div', 'ghb-filter-empty')
+    box.setAttribute('role', 'status')
+    box.append(el('p', 'ghb-filter-empty-title', copy.title), el('p', 'ghb-filter-empty-text', copy.text))
+    const clear = el('button', 'ghb-filter-empty-clear', '清空筛选')
+    clear.type = 'button'
+    clear.addEventListener('click', () => {
+      elements.search.value = ''
+      searchQuery = ''
+      elements.searchClear.hidden = true
+      closedRange = 'open'
+      elements.closedRange.value = closedRange
+      persistWorkspaceUiState()
+      void load()
+    })
+    box.append(clear)
+    return box
+  }
+
   /** Row shortcut shared by the tree and execution-order layouts. */
   function focusIssue(model: BoardModel, number: number): void {
     state = focusItem(state, model, { kind: 'issue', number })
@@ -861,6 +993,14 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
     persistLayout()
     renderControls(elements, state, wide, activeSource)
     paintBody()
+  }
+
+  /** Group collapse shared by the tree and execution-order layouts; kept per workspace. */
+  function toggleGroup(key: string): void {
+    if (collapsedGroups.has(key)) collapsedGroups.delete(key)
+    else collapsedGroups.add(key)
+    persistWorkspaceUiState()
+    if (current) paintBody()
   }
 
   /** GitHub Issue rows and 尾部关联 Issue chips open the 详情抽屉 in place. */
@@ -905,7 +1045,7 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
     if (state.layouts.issue === 'focus') {
       return renderIssueFocus(model, state.issueFocus, {
         surface,
-        showClosed,
+        showClosed: closedRangeNeedsFetch(closedRange),
         signal,
         onExit: () => chooseLayout('tree'),
         onBack: () => {
@@ -920,8 +1060,10 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
     if (state.layouts.issue === 'order') {
       return renderWaveView(model, {
         surface,
-        showClosed,
+        showClosed: closedRangeNeedsFetch(closedRange),
         signal,
+        collapsedGroups,
+        onToggleGroup: toggleGroup,
         onFocus: (number) => focusIssue(model, number),
         onIssueOpen: openIssueDrawer
       })
@@ -929,11 +1071,13 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
 
     return renderIssueView(model, {
       surface,
-      showClosed,
+      showClosed: closedRangeNeedsFetch(closedRange),
       signal,
       lines: state.issueLines,
       rail: state.issueRail,
       pinned: state.issuePinned,
+      collapsedGroups,
+      onToggleGroup: toggleGroup,
       onPinChange: (number) => {
         // Pin changes repaint only the lines inside the view; keep the model and no request.
         state = setIssuePinned(state, number)
@@ -1010,7 +1154,7 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
     let result: BoardResult
     try {
       result = await orca.plugin.request('board.get', {
-        includeClosed: showClosed,
+        includeClosed: closedRangeNeedsFetch(closedRange),
         refresh: request.refresh === true,
         surface: options.surface,
         ...(request.source ? { source: request.source } : {}),
@@ -1039,6 +1183,7 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
       current = result.model
       applyPinnedFocus(result.model)
       showModel(result.model)
+      drawer.refreshRelations()
     } else if (current) {
       // A failed refresh never drops what is already on screen; it only marks it stale.
       current = markStale(current, result.error)

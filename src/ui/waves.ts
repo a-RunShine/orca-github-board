@@ -26,6 +26,36 @@ export type WaveViewOptions = {
   onFocus?: (number: number) => void
   /** Called by a row click/keyboard in GitHub mode; the board opens the 详情抽屉. */
   onIssueOpen?: (issue: IssueNode) => void
+  /** Groups the user collapsed; keys are `epic:<root>` or `orphan`. Default: all expanded. */
+  collapsedGroups?: Set<string>
+  /** Called when a group head toggles; the board persists it per workspace. */
+  onToggleGroup?: (key: string) => void
+}
+
+/**
+ * Stepped indentation for the execution order (#49, ADR-0009): wave N sits one
+ * step further right than wave N-1, so sequence reads from position. The
+ * numbered circle is positioned against the wave's own left edge, so it steps
+ * with it; the old continuous vertical spine is gone.
+ */
+export const WAVE_STEP_PX = 18
+export const WAVE_STEP_MAX = 4
+export const WAVE_STEP_NARROW_PX = 12
+export const WAVE_STEP_NARROW_MAX = 3
+export const WAVE_INDENT_MAX_PX = WAVE_STEP_PX * WAVE_STEP_MAX
+export const WAVE_INDENT_NARROW_MAX_PX = WAVE_STEP_NARROW_PX * WAVE_STEP_NARROW_MAX
+
+/** Zero-based indent step for a global wave index (wave 1 sits at the base). */
+export function waveStepForIndex(index: number): number {
+  if (!Number.isFinite(index)) return 0
+  return Math.max(0, Math.floor(index) - 1)
+}
+
+/** Capped horizontal indent in px; narrow caps earlier so titles stay readable. */
+export function waveIndentPx(step: number, narrow: boolean): number {
+  const safe = Number.isFinite(step) ? Math.max(0, Math.floor(step)) : 0
+  if (narrow) return Math.min(safe * WAVE_STEP_NARROW_PX, WAVE_INDENT_NARROW_MAX_PX)
+  return Math.min(safe * WAVE_STEP_PX, WAVE_INDENT_MAX_PX)
 }
 
 type RenderContext = {
@@ -42,19 +72,6 @@ type RenderContext = {
 export function renderWaveView(model: BoardModel, options: WaveViewOptions): HTMLElement {
   const view = element('div', 'ghb-issue-view ghb-wave-view')
   view.dataset.narrow = options.surface === 'panel' ? 'true' : 'false'
-
-  const toolbar = element('div', 'ghb-issue-toolbar')
-  const hidden = model.counts.hiddenIssues
-  toolbar.append(
-    element(
-      'span',
-      'ghb-issue-scope',
-      hidden > 0
-        ? `共 ${model.issues.length} 个 issue · 已隐藏 ${hidden} 个`
-        : `共 ${model.issues.length} 个 issue`
-    )
-  )
-  view.append(toolbar)
 
   const context: RenderContext = {
     model,
@@ -115,20 +132,39 @@ function renderWaveGroup(
 
   const section = element('section', 'ghb-wave-group')
   section.dataset.kind = group.kind
+  section.dataset.key = group.key
+
+  const collapsed = context.options.collapsedGroups?.has(group.key) === true
+  if (collapsed) section.dataset.collapsed = 'true'
 
   const root = epicRoot(group.key)
   const marker = group.kind === 'epic' ? (root === null ? '#' : `#${root}`) : '⌂'
   const head = element('div', 'ghb-wave-group-head')
+  head.setAttribute('role', 'button')
+  head.tabIndex = 0
+  head.setAttribute('aria-expanded', collapsed ? 'false' : 'true')
+  head.title = collapsed ? '展开该分组' : '折叠该分组'
   head.append(
+    element('span', 'ghb-group-chevron', collapsed ? '▸' : '▾'),
     element('span', 'ghb-group-marker', marker),
     element('span', 'ghb-group-title', group.title),
     element('span', 'ghb-wave-summary', `${group.waves.length} 波 / ${total} 项`)
   )
   const docButton = groupDocButton(group.docPath, group.docLabel, context.model.workspaceId)
   if (docButton) head.append(docButton)
+  const toggle = (): void => {
+    context.options.onToggleGroup?.(group.key)
+  }
+  head.addEventListener('click', toggle)
+  head.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter' && event.key !== ' ') return
+    event.preventDefault()
+    toggle()
+  })
   section.append(head)
 
   const list = element('div', 'ghb-wave-list')
+  list.hidden = collapsed
   for (const wave of group.waves) list.append(renderWave(wave, context))
   section.append(list)
   return section
@@ -137,23 +173,49 @@ function renderWaveGroup(
 function renderEmptyLocalWaveGroup(group: IssueGroup, context: RenderContext): HTMLElement {
   const section = element('section', 'ghb-wave-group')
   section.dataset.kind = group.kind
+  section.dataset.key = group.key
+
+  const collapsed = context.options.collapsedGroups?.has(group.key) === true
+  if (collapsed) section.dataset.collapsed = 'true'
 
   const head = element('div', 'ghb-wave-group-head')
+  head.setAttribute('role', 'button')
+  head.tabIndex = 0
+  head.setAttribute('aria-expanded', collapsed ? 'false' : 'true')
+  head.title = collapsed ? '展开该分组' : '折叠该分组'
   head.append(
+    element('span', 'ghb-group-chevron', collapsed ? '▸' : '▾'),
     element('span', 'ghb-group-marker', group.kind === 'epic' ? '#' : '⌂'),
     element('span', 'ghb-group-title', group.title),
     element('span', 'ghb-wave-summary', '0 波 / 0 项')
   )
   const docButton = groupDocButton(group.docPath, group.docLabel, context.model.workspaceId)
   if (docButton) head.append(docButton)
+  const toggle = (): void => {
+    context.options.onToggleGroup?.(group.key)
+  }
+  head.addEventListener('click', toggle)
+  head.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter' && event.key !== ' ') return
+    event.preventDefault()
+    toggle()
+  })
   section.append(head)
-  section.append(element('div', 'ghb-group-empty', localGroupEmptyText(group.hiddenCount)))
+  const empty = element('div', 'ghb-group-empty', localGroupEmptyText(group.hiddenCount))
+  empty.hidden = collapsed
+  section.append(empty)
   return section
 }
 
 function renderWave(wave: Wave, context: RenderContext): HTMLElement {
   const box = element('div', 'ghb-wave')
   if (wave.cycle) box.dataset.cycle = 'true'
+  // Stepped indent (#49): the step derives from the global wave index, so a
+  // group whose first visible wave is #2 already starts one step in. The
+  // stylesheet caps the px value; the raw step stays on the node for tests.
+  const step = waveStepForIndex(wave.index)
+  box.dataset.step = String(step)
+  box.style.setProperty('--wave-step', String(step))
 
   // The number starts the wave's rule line; sequence comes from position, not a heading.
   box.append(element('span', 'ghb-wave-num', String(wave.index)))

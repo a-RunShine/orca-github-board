@@ -1,5 +1,7 @@
 import { element } from './dom.ts'
 import type { BoardModel } from '../worker/model.ts'
+import type { DrawerSnapshot } from './workspace-session.ts'
+import { buildLocalGraph, graphReferenceUrl, renderLocalGraph } from './drawer-graph.ts'
 import {
   createCommentBox,
   createReviewPanel,
@@ -88,37 +90,26 @@ export type DetailDrawer = {
   isOpen: () => boolean
   /** Session-memory cache keyed by repo + kind + number; refresh bypasses it. */
   cache: Map<string, IssueDetail | PrDetail>
+  /**
+   * 当前抽屉快照：未打开时为 `null`。工作区切换前暂存，切回时还原。
+   * `activeTab` 与 `graphCollapsed`（关系区收起状态）为 #51 的局部关系图预留。
+   */
+  getSnapshot: () => DrawerSnapshot
+  /** `null` 表示关闭并清空历史；非空则恢复条目、返回/前进栈与 tab/收起状态。 */
+  restoreSnapshot: (snapshot: DrawerSnapshot) => void
+  /** 看板模型就绪或更新后同步重绘当前打开抽屉的局部关系图（避免切回工作区时模型尚未就绪导致图消失）。 */
+  refreshRelations: () => void
 }
 
 type CurrentItem = { kind: 'issue' | 'pr'; number: number; title: string; url: string }
 
-/** Header relations bar shows this many chips before collapsing the rest behind `+N`. */
+/** Header relations bar showed this many chips before #51; kept for compatibility.
+ * @deprecated 关系区已改为全量渲染 + 图区滚动，不再截断；仅保留常量兼容旧引用。
+ */
 export const MAX_VISIBLE_RELATIONS = 7
 
-type InRepoRelation = { kind: 'issue' | 'pr'; number: number; prefix: string; tone: 'in' | 'out' | 'soft' }
-
-/** Cross-repo chip with its kind so the URL can pick `/issues/` vs `/pull/`. */
-export type CrossRepoRef = { ref: string; kind: 'issue' | 'pr' }
-
-/** Strip a trailing `:pr` / `:issue` kind suffix, keeping the displayed `owner/repo#N` clean. */
-function splitRefKind(reference: string): { ref: string; kind: 'issue' | 'pr' | null } {
-  if (reference.endsWith(':pr')) return { ref: reference.slice(0, -':pr'.length), kind: 'pr' }
-  if (reference.endsWith(':issue')) return { ref: reference.slice(0, -':issue'.length), kind: 'issue' }
-  return { ref: reference, kind: null }
-}
-
-/** `owner/repo#N` → that repo's issue or PR URL. A malformed ref does nothing. */
-export function referenceUrl(reference: string, kind: 'issue' | 'pr' = 'issue'): string | null {
-  const clean = splitRefKind(reference).ref
-  const hash = clean.lastIndexOf('#')
-  if (hash <= 0) return null
-  const repo = clean.slice(0, hash)
-  const number = clean.slice(hash + 1)
-  if (!/^\d+$/.test(number)) return null
-  return kind === 'pr'
-    ? `https://github.com/${repo}/pull/${number}`
-    : `https://github.com/${repo}/issues/${number}`
-}
+/** `owner/repo#N` → that repo's issue or PR URL. Delegates to drawer-graph to keep one URL builder. */
+export const referenceUrl = graphReferenceUrl
 
 export const WIDE_BODY_WIDTH = 900
 /** A panel is narrow by nature; only a very wide frame earns it the workbench. */
@@ -264,6 +255,8 @@ export function createDetailDrawer(
 
   const header = element('div', 'ghb-drawer-head')
   const title = element('h2', 'ghb-drawer-title', '')
+  const statusLine = element('p', 'ghb-drawer-status')
+  statusLine.hidden = true
   const branch = element('p', 'ghb-drawer-branch')
   branch.hidden = true
   const badges = element('div', 'ghb-drawer-badges')
@@ -291,10 +284,10 @@ export function createDetailDrawer(
   closeBtn.setAttribute('aria-label', '关闭详情抽屉')
   closeBtn.title = '关闭（Esc）'
   actions.append(backBtn, forwardBtn, refreshBtn, openBtn, closeBtn)
-  const relations = element('div', 'ghb-drawer-relations')
-  relations.setAttribute('aria-label', '关联关系')
+  const relations = element('div', 'ghb-drawer-relations ghb-drawer-graph')
+  relations.setAttribute('aria-label', '局部关系图')
   relations.hidden = true
-  header.append(title, branch, badges, meta, actions, relations)
+  header.append(title, statusLine, branch, badges, meta, actions, relations)
 
   const tabs = element('div', 'ghb-drawer-tabs')
   tabs.setAttribute('role', 'tablist')
@@ -324,7 +317,7 @@ export function createDetailDrawer(
   let tab: 'body' | 'discussion' | 'files' = 'body'
   let backStack: CurrentItem[] = []
   let forwardStack: CurrentItem[] = []
-  let relationsExpanded = false
+  let graphCollapsed = false
 
   function updateNavButtons(): void {
     backBtn.disabled = backStack.length === 0
@@ -348,158 +341,50 @@ export function createDetailDrawer(
     return { kind, number, title: '', url: '' }
   }
 
-  function crossKindOf(ref: string, prRefs?: readonly string[]): 'issue' | 'pr' {
-    const suffixed = splitRefKind(ref).kind
-    if (suffixed) return suffixed
-    if (prRefs?.includes(ref)) return 'pr'
-    return 'issue'
+  function paintHeaderStatus(detail: IssueDetail | PrDetail): void {
+    const stateText =
+      detail.kind === 'pr'
+        ? prStateText(detail)
+        : detail.state === 'closed'
+          ? '已关闭'
+          : '开放中'
+    const authorText = detail.author ? ` · 作者：${detail.author}` : ''
+    statusLine.replaceChildren()
+    statusLine.textContent = `${stateText}${authorText}`
+    statusLine.hidden = false
   }
 
-  function collectRelations(item: CurrentItem): { inRepo: InRepoRelation[]; cross: CrossRepoRef[] } {
-    const model = getModel()
-    if (!model) return { inRepo: [], cross: [] }
-    const toCross = (refs: readonly string[], prRefs?: readonly string[]): CrossRepoRef[] => {
-      const seen = new Set<string>()
-      const out: CrossRepoRef[] = []
-      for (const raw of refs) {
-        const { ref } = splitRefKind(raw)
-        if (seen.has(ref)) continue
-        seen.add(ref)
-        out.push({ ref, kind: crossKindOf(raw, prRefs) })
-      }
-      return out
-    }
-    if (item.kind === 'issue') {
-      const node = model.issues.find((entry) => entry.number === item.number)
-      if (!node) return { inRepo: [], cross: [] }
-      const inRepo: InRepoRelation[] = []
-      if (node.parent !== null) inRepo.push({ kind: 'issue', number: node.parent, prefix: '父', tone: 'out' })
-      for (const number of node.subIssues) {
-        inRepo.push({ kind: 'issue', number, prefix: '子', tone: 'out' })
-      }
-      for (const number of node.blockedBy) {
-        inRepo.push({ kind: 'issue', number, prefix: '被阻', tone: 'in' })
-      }
-      for (const number of node.blocking) {
-        inRepo.push({ kind: 'issue', number, prefix: '阻塞', tone: 'out' })
-      }
-      for (const number of node.closedByPrs) {
-        inRepo.push({ kind: 'pr', number, prefix: 'PR', tone: 'out' })
-      }
-      if (node.duplicateOf !== null) {
-        inRepo.push({ kind: 'issue', number: node.duplicateOf, prefix: '重复', tone: 'soft' })
-      }
-      for (const number of node.relatesTo) {
-        inRepo.push({ kind: 'issue', number, prefix: '相关', tone: 'soft' })
-      }
-      const cross = toCross(
-        [...node.crossRepoRefs, ...(node.crossRepoBlockedBy ?? []), ...(node.crossRepoBlocking ?? [])],
-        node.crossRepoPrRefs
-      )
-      return { inRepo, cross }
-    }
-    const node = model.prs.find((entry) => entry.number === item.number)
-    if (!node) return { inRepo: [], cross: [] }
-    const inRepo: InRepoRelation[] = []
-    for (const number of node.closesIssues) {
-      inRepo.push({ kind: 'issue', number, prefix: '关闭', tone: 'out' })
-    }
-    for (const number of node.sameIssuePrs) {
-      inRepo.push({ kind: 'pr', number, prefix: '同题PR', tone: 'out' })
-    }
-    return { inRepo, cross: toCross([...node.crossRepoRefs]) }
-  }
-
-  function relationTitle(relation: InRepoRelation): string {
-    const model = getModel()
-    if (model) {
-      if (relation.kind === 'issue') {
-        const node = model.issues.find((entry) => entry.number === relation.number)
-        if (node) return `${relation.prefix} #${relation.number}：${node.title}（点击在抽屉内打开）`
-      } else {
-        const node = model.prs.find((entry) => entry.number === relation.number)
-        if (node) return `${relation.prefix} #${relation.number}：${node.title}（点击在抽屉内打开）`
-      }
-    }
-    return `${relation.prefix} #${relation.number}（点击在抽屉内打开）`
+  function clearHeaderStatus(): void {
+    statusLine.replaceChildren()
+    statusLine.hidden = true
   }
 
   function paintRelations(item: CurrentItem): void {
-    const { inRepo, cross } = collectRelations(item)
-    relations.replaceChildren()
-    if (inRepo.length === 0 && cross.length === 0) {
+    const model = getModel()
+    const graph = buildLocalGraph(item, model)
+    if (graph.total === 0) {
+      relations.replaceChildren()
       relations.hidden = true
       return
     }
     relations.hidden = false
-    let shown = 0
-    const showInRepo = relationsExpanded ? inRepo : inRepo.slice(0, MAX_VISIBLE_RELATIONS)
-    shown += showInRepo.length
-    for (const relation of showInRepo) {
-      const chip = element(
-        'button',
-        `ghb-drawer-rel-chip ghb-rel-chip ghb-rel-${relation.tone}`,
-        `${relation.prefix} #${relation.number}`
-      )
-      chip.type = 'button'
-      chip.dataset.kind = relation.kind
-      chip.dataset.number = String(relation.number)
-      const label = relationTitle(relation)
-      chip.title = label
-      chip.setAttribute('aria-label', label)
-      chip.addEventListener('click', () => navigateTo(relation.kind, relation.number))
-      relations.append(chip)
-    }
-    const remaining = Math.max(0, MAX_VISIBLE_RELATIONS - shown)
-    if (!relationsExpanded) {
-      const crossShown = cross.slice(0, remaining)
-      for (const ref of crossShown) {
-        relations.append(crossChip(ref.ref, ref.kind))
-        shown += 1
-      }
-    } else {
-      for (const ref of cross) {
-        relations.append(crossChip(ref.ref, ref.kind))
-      }
-    }
-    const total = inRepo.length + cross.length
-    if (total > MAX_VISIBLE_RELATIONS) {
-      const hidden = total - (relationsExpanded ? total : MAX_VISIBLE_RELATIONS)
-      const more = element(
-        'button',
-        'ghb-drawer-rel-more',
-        relationsExpanded ? '收起' : `+${hidden}`
-      )
-      more.type = 'button'
-      more.title = relationsExpanded ? '收起多余关联' : `展开其余 ${hidden} 个关联`
-      more.setAttribute('aria-label', relationsExpanded ? '收起多余关联' : `展开其余 ${hidden} 个关联`)
-      more.addEventListener('click', () => {
-        relationsExpanded = !relationsExpanded
+    renderLocalGraph(relations, {
+      graph,
+      model,
+      collapsed: graphCollapsed,
+      onNavigate: (kind, number) => navigateTo(kind, number),
+      onOpenExternal: (url) => openExternal(url),
+      onToggle: () => {
+        graphCollapsed = !graphCollapsed
         if (current) paintRelations(current)
-      })
-      relations.append(more)
-    }
-  }
-
-  function crossChip(ref: string, kind: 'issue' | 'pr' = 'issue'): HTMLElement {
-    const chip = element('button', 'ghb-drawer-rel-external', ref)
-    chip.type = 'button'
-    chip.dataset.ref = ref
-    const kindLabel = kind === 'pr' ? 'PR' : 'issue'
-    chip.title = `${ref}（跨仓库${kindLabel}关联，点击在外部浏览器打开）`
-    chip.setAttribute('aria-label', `${ref}（跨仓库${kindLabel}，在外部打开）`)
-    chip.addEventListener('click', () => {
-      const url = referenceUrl(ref, kind)
-      if (url) openExternal(url)
+      }
     })
-    return chip
   }
 
   function navigateTo(kind: 'issue' | 'pr', number: number): void {
     if (current && current.kind === kind && current.number === number) return
     if (current) backStack.push({ ...current })
     forwardStack = []
-    relationsExpanded = false
     updateNavButtons()
     void load(targetInput(kind, number), false)
   }
@@ -508,7 +393,6 @@ export function createDetailDrawer(
     if (backStack.length === 0 || !current) return
     forwardStack.push({ ...current })
     const previous = backStack.pop() as CurrentItem
-    relationsExpanded = false
     updateNavButtons()
     void load(previous, false)
   }
@@ -517,7 +401,6 @@ export function createDetailDrawer(
     if (forwardStack.length === 0 || !current) return
     backStack.push({ ...current })
     const next = forwardStack.pop() as CurrentItem
-    relationsExpanded = false
     updateNavButtons()
     void load(next, false)
   }
@@ -533,6 +416,9 @@ export function createDetailDrawer(
     // `openFresh` can run while already open; de-dupe so Esc fires once.
     document.removeEventListener('keydown', onKeydown)
     document.addEventListener('keydown', onKeydown)
+    // `close()` disconnects the observer; re-attach so panel/editor resizing
+    // keeps flipping `data-layout` after reopening.
+    if (layoutObserver === null) observeLayout()
   }
 
   function close(): void {
@@ -541,10 +427,11 @@ export function createDetailDrawer(
     current = null
     backStack = []
     forwardStack = []
-    relationsExpanded = false
+    graphCollapsed = false
     updateNavButtons()
     relations.replaceChildren()
     relations.hidden = true
+    clearHeaderStatus()
     backdrop.hidden = true
     drawer.hidden = true
     document.removeEventListener('keydown', onKeydown)
@@ -648,10 +535,6 @@ export function createDetailDrawer(
     meta.append(wrap)
   }
 
-  function paintStateLine(text: string): HTMLElement {
-    return element('p', 'ghb-drawer-state', text)
-  }
-
   function paintBodyMarkdown(container: HTMLElement, markdown: string): void {
     const box = element('div', 'ghb-drawer-section')
     box.append(element('h3', 'ghb-drawer-section-title', '正文'))
@@ -706,10 +589,6 @@ export function createDetailDrawer(
     return card
   }
 
-  function paintMetaLine(text: string): HTMLElement {
-    return element('p', 'ghb-drawer-meta-line', text)
-  }
-
   function paintDetail(detail: IssueDetail | PrDetail): void {
     if (detail.kind === 'pr') paintPrDetail(detail)
     else paintIssueDetail(detail)
@@ -728,15 +607,14 @@ export function createDetailDrawer(
     branch.replaceChildren()
     badges.hidden = true
     badges.replaceChildren()
+    paintHeaderStatus(detail)
     paintLabels(detail.labels)
 
     mainCol.replaceChildren()
     sideCol.replaceChildren()
-    mainCol.append(paintStateLine(detail.state === 'closed' ? '已关闭' : '开放中'))
+    // 状态与作者已上移至顶部固定区，正文区只留内容本身。
     paintBodyMarkdown(mainCol, detail.body)
 
-    // The side column keeps metadata within reach while the body scrolls.
-    if (detail.author) sideCol.append(paintMetaLine(`作者：${detail.author}`))
     paintIssueTimeline(sideCol, detail)
     const item: CurrentItem = { kind: 'issue', number: detail.number, title: detail.title, url: detail.url }
     sideCol.append(
@@ -777,10 +655,11 @@ export function createDetailDrawer(
     badges.append(stateBadge, reviewBadge)
 
     paintLabels(detail.labels)
+    paintHeaderStatus(detail)
 
     mainCol.replaceChildren()
     sideCol.replaceChildren()
-    if (detail.author) mainCol.append(paintMetaLine(`作者：${detail.author}`))
+    // 作者已上移至顶部固定区，正文区只留内容本身。
     paintBodyMarkdown(mainCol, detail.body)
 
     // Left column holds the changed-files Diff section (#44): file list with
@@ -862,6 +741,8 @@ export function createDetailDrawer(
     branch.replaceChildren()
     badges.hidden = true
     badges.replaceChildren()
+    statusLine.textContent = '读取中…'
+    statusLine.hidden = false
     paintRelations(item)
     updateNavButtons()
     mainCol.replaceChildren(
@@ -930,10 +811,35 @@ export function createDetailDrawer(
   function openFresh(item: CurrentItem): void {
     backStack = []
     forwardStack = []
-    relationsExpanded = false
+    graphCollapsed = false
     updateNavButtons()
     show()
     void load(item, false)
+  }
+
+  function getSnapshot(): DrawerSnapshot {
+    if (!opened || !current) return null
+    return {
+      item: { ...current },
+      backStack: backStack.map((entry) => ({ ...entry })),
+      forwardStack: forwardStack.map((entry) => ({ ...entry })),
+      activeTab: tab,
+      graphCollapsed
+    }
+  }
+
+  function restoreSnapshot(snapshot: DrawerSnapshot): void {
+    if (!snapshot) {
+      close()
+      return
+    }
+    backStack = snapshot.backStack.map((entry) => ({ ...entry }))
+    forwardStack = snapshot.forwardStack.map((entry) => ({ ...entry }))
+    graphCollapsed = snapshot.graphCollapsed
+    setTab(snapshot.activeTab)
+    updateNavButtons()
+    show()
+    void load({ ...snapshot.item }, false)
   }
 
   return {
@@ -949,7 +855,12 @@ export function createDetailDrawer(
     openPr: (pr: PrDetailInput) => {
       openFresh({ kind: 'pr', ...pr })
     },
-    close
+    close,
+    getSnapshot,
+    restoreSnapshot,
+    refreshRelations: () => {
+      if (opened && current) paintRelations(current)
+    }
   }
 }
 

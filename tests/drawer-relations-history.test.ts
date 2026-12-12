@@ -396,10 +396,11 @@ test('header relations bar shows hard and soft relations with type prefixes', as
   assert.ok(texts.some((t) => t.includes('PR') && t.includes('#21')))
 })
 
-test('overflow collapses behind +N and toggles open and closed', async () => {
+test('many relations all render in the scrollable graph with a collapse toggle', async () => {
   installUiEnv()
   const model = relatedModel()
-  // 10 related issues push the total well past the 7-chip cap.
+  // 10 related issues push the total well past the old 7-chip cap: the #51
+  // graph shows every node in its scrollable body instead of hiding them.
   model.issues[0] = { ...model.issues[0], relatesTo: [13, 30, 31, 32, 33, 34, 35, 36, 37, 38] }
   for (const n of [30, 31, 32, 33, 34, 35, 36, 37, 38]) {
     model.issues.push(issue(n, `Related ${n}`))
@@ -409,17 +410,22 @@ test('overflow collapses behind +N and toggles open and closed', async () => {
   await flush()
   await flush()
   const backdrop = drawer.element as unknown as FakeElement
-  const more = backdrop.findByClass('ghb-drawer-rel-more')
-  assert.equal(more.length, 1)
-  assert.ok(more[0].textContent.startsWith('+'))
-  const collapsedCount = relChips(backdrop).length
-  assert.ok(collapsedCount <= 7)
-  more[0].dispatchEvent(new FakeEvent('click'))
-  const expandedCount = relChips(backdrop).length
-  assert.ok(expandedCount > collapsedCount)
-  assert.equal(backdrop.findByClass('ghb-drawer-rel-more')[0].textContent, '收起')
-  backdrop.findByClass('ghb-drawer-rel-more')[0].dispatchEvent(new FakeEvent('click'))
-  assert.equal(relChips(backdrop).length, collapsedCount)
+  // No legacy +N overflow button: the graph body scrolls internally.
+  assert.equal(backdrop.findByClass('ghb-drawer-rel-more').length, 0)
+  // 子/被阻/阻塞/重复/相关×10/关闭PR = 15 in-repo nodes, all visible.
+  assert.equal(relChips(backdrop).length, 15)
+  const toggle = backdrop.findByClass('ghb-drawer-graph-toggle')
+  assert.equal(toggle.length, 1)
+  assert.equal(toggle[0].textContent, '收起关系图')
+  toggle[0].dispatchEvent(new FakeEvent('click'))
+  assert.equal(backdrop.findByClass('ghb-drawer-graph-toggle')[0].textContent, '展开关系图')
+  assert.equal(backdrop.findByClass('ghb-drawer-graph-body')[0].hidden, true)
+  // Nodes stay in the DOM but the collapsed body hides them from view.
+  assert.equal(relChips(backdrop).length, 15)
+  backdrop.findByClass('ghb-drawer-graph-toggle')[0].dispatchEvent(new FakeEvent('click'))
+  assert.equal(backdrop.findByClass('ghb-drawer-graph-toggle')[0].textContent, '收起关系图')
+  assert.equal(backdrop.findByClass('ghb-drawer-graph-body')[0].hidden, false)
+  assert.equal(relChips(backdrop).length, 15)
 })
 
 test('cross-repo refs render as external chips that open the browser', async () => {

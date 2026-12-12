@@ -332,6 +332,141 @@ export const STYLES = `
     display: none;
   }
 
+  /* 顶部快搜与已关闭范围（#50）：本地筛选控件，摆在开关组之后、刷新之前。
+     快搜可收缩、范围下拉限宽，340px 窄栏换行也不出现横向滚动。 */
+  .ghb-header {
+    min-width: 0;
+    overflow-x: clip;
+  }
+
+  .ghb-search {
+    display: inline-flex;
+    align-items: center;
+    gap: 0;
+    flex: 1 1 140px;
+    min-width: 0;
+    max-width: 220px;
+    border: 1px solid var(--ghb-line);
+    border-radius: 7px;
+    background: var(--ghb-surface);
+  }
+
+  .ghb-search-input {
+    flex: 1 1 auto;
+    width: 100%;
+    min-width: 0;
+    max-width: none;
+    padding: 3px 4px 3px 8px;
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
+    color: ${FOREGROUND};
+    font: inherit;
+    font-size: 11px;
+  }
+
+  .ghb-search-input:focus {
+    outline: none;
+  }
+
+  .ghb-search:focus-within {
+    border-color: var(--ghb-accent-border);
+  }
+
+  .ghb-search-clear {
+    flex: none;
+    padding: 2px 8px;
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--ghb-muted);
+    font: inherit;
+    font-size: 12px;
+    line-height: 1;
+    cursor: pointer;
+  }
+
+  .ghb-search-clear:hover {
+    color: ${FOREGROUND};
+  }
+
+  .ghb-closed-range-wrap {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    flex: none;
+    min-width: 0;
+    max-width: 100%;
+    font-size: 11px;
+    color: var(--ghb-muted);
+    cursor: pointer;
+    user-select: none;
+  }
+
+  .ghb-closed-range {
+    min-width: 0;
+    max-width: 132px;
+    padding: 3px 6px;
+    border: 1px solid var(--ghb-line);
+    border-radius: 7px;
+    background: var(--ghb-surface);
+    color: ${FOREGROUND};
+    font: inherit;
+    font-size: 11px;
+    cursor: pointer;
+  }
+
+  /* 窄侧栏（面板约 340–420px）：快搜占满一行可收缩，下拉与刷新换到下一行。 */
+  .ghb-root[data-surface="panel"] .ghb-search {
+    flex: 1 1 120px;
+    max-width: 100%;
+  }
+
+  .ghb-root[data-surface="panel"] .ghb-closed-range {
+    max-width: 118px;
+  }
+
+  .ghb-filter-empty {
+    max-width: 440px;
+    margin: 5vh auto 0;
+    padding: 24px 16px;
+    border: 1px dashed var(--ghb-line);
+    border-radius: 10px;
+    text-align: center;
+  }
+
+  .ghb-filter-empty-title {
+    margin: 0 0 6px;
+    font-size: 14px;
+    font-weight: 600;
+    color: ${FOREGROUND};
+  }
+
+  .ghb-filter-empty-text {
+    margin: 0 0 12px;
+    color: var(--ghb-muted);
+  }
+
+  .ghb-filter-empty-clear {
+    padding: 3px 12px;
+    border: 1px solid var(--ghb-line);
+    border-radius: 6px;
+    background: rgba(127, 127, 127, 0.08);
+    color: ${FOREGROUND};
+    font: inherit;
+    font-size: 12px;
+    cursor: pointer;
+  }
+
+  .ghb-filter-empty-clear:hover {
+    background: rgba(127, 127, 127, 0.16);
+  }
+
+  /* 已关闭的 issue 行与波次行一致：降透明度，开放条目保持突出。 */
+  .ghb-issue-row[data-state="closed"] {
+    opacity: 0.62;
+  }
+
   .ghb-jump-notice {
     display: flex;
     align-items: center;
@@ -1417,9 +1552,10 @@ export const STYLES = `
   .ghb-rail-chain-8 { stroke: var(--ghb-chain-8); }
 
   /* --- Issue execution order (waves) ---
-     The numbered circle is the start of its wave's rule line, and the rules are
-     spaced down a single spine, so sequence reads from position rather than from
-     a "第 N 波" heading on every batch. */
+     Each wave steps one indent further right than the previous one, so sequence
+     reads from position; the numbered circle sits on the wave's own left edge
+     and steps with it (ADR-0009). Indents cap so long chains and narrow columns
+     keep titles readable: wide 18px/step up to 72px, narrow 12px/step up to 36px. */
   .ghb-wave-view {
     margin-bottom: 18px;
   }
@@ -1432,10 +1568,68 @@ export const STYLES = `
 
   .ghb-wave-group-head {
     display: flex;
-    align-items: baseline;
+    align-items: center;
     gap: 8px;
     min-width: 0;
     padding: 0 0 10px;
+    cursor: pointer;
+    border-radius: 6px;
+  }
+
+  .ghb-wave-group-head:focus-visible {
+    outline: 2px solid var(--ghb-accent-3);
+    outline-offset: 2px;
+  }
+
+  /* 分组折叠箭头统一 22px 宽：span 与 button 两种形态跨分组对齐，
+     button 保留 24px 高保证窄栏可点。 */
+  .ghb-group-chevron {
+    flex: none;
+    width: 22px;
+    text-align: center;
+    font-size: 10px;
+    color: var(--ghb-muted);
+  }
+
+  button.ghb-group-chevron {
+    min-width: 22px;
+    width: 22px;
+    min-height: 24px;
+    padding: 2px 0;
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--ghb-muted);
+    font: inherit;
+    font-size: 10px;
+    cursor: pointer;
+  }
+
+  button.ghb-group-chevron:hover {
+    background: rgba(127, 127, 127, 0.16);
+    color: ${FOREGROUND};
+  }
+
+  button.ghb-group-chevron:focus-visible {
+    outline: 2px solid var(--ghb-accent-3);
+    outline-offset: 1px;
+  }
+
+  .ghb-issue-group-head {
+    cursor: pointer;
+  }
+
+  .ghb-issue-group-head:focus-visible {
+    outline: 2px solid var(--ghb-accent-3);
+    outline-offset: -2px;
+  }
+
+  .ghb-issue-group-head.ghb-group-root {
+    cursor: default;
+  }
+
+  .ghb-issue-group-head.ghb-group-root:focus-visible {
+    outline-offset: -2px;
   }
 
   .ghb-wave-summary {
@@ -1450,19 +1644,11 @@ export const STYLES = `
     padding-left: 34px;
   }
 
-  /* The spine connects the wave numbers; it stops at the last circle's row. */
-  .ghb-wave-list::before {
-    content: "";
-    position: absolute;
-    left: 9px;
-    top: 9px;
-    bottom: 6px;
-    width: 1px;
-    background: var(--ghb-line-soft);
-  }
-
   .ghb-wave {
     position: relative;
+    min-width: 0;
+    /* Stepped indent: raw step comes from --wave-step, capped here. */
+    margin-left: min(calc(var(--wave-step, 0) * 18px), 72px);
     padding: 16px 0 6px;
   }
 
@@ -1577,16 +1763,13 @@ export const STYLES = `
     min-width: 34px;
   }
 
-  /* 380px: the gutter tightens; labels, people and the shortcut give way. */
+  /* 380px: the gutter tightens and the step shrinks; labels, people and the shortcut give way. */
   .ghb-issue-view[data-narrow="true"] .ghb-wave-list {
     padding-left: 28px;
   }
 
-  .ghb-issue-view[data-narrow="true"] .ghb-wave-list::before {
-    left: 8px;
-  }
-
   .ghb-issue-view[data-narrow="true"] .ghb-wave {
+    margin-left: min(calc(var(--wave-step, 0) * 12px), 36px);
     padding: 14px 0 4px;
   }
 
@@ -2894,6 +3077,7 @@ export const STYLES = `
     gap: 8px;
     padding: 12px 14px;
     border-bottom: 1px solid var(--ghb-line-soft);
+    flex-shrink: 0;
   }
 
   .ghb-drawer-title {
@@ -2959,6 +3143,17 @@ export const STYLES = `
     overflow: auto;
     overflow-x: hidden;
     padding: 14px 16px 24px;
+  }
+
+  .ghb-drawer-status {
+    flex: 1 1 100%;
+    margin: 0;
+    font-size: 11px;
+    color: var(--ghb-muted);
+  }
+
+  .ghb-drawer-status[hidden] {
+    display: none;
   }
 
   .ghb-drawer-state {
@@ -3114,6 +3309,7 @@ export const STYLES = `
     display: none;
     gap: 4px;
     padding: 8px 14px 0;
+    flex-shrink: 0;
   }
 
   .ghb-drawer[data-layout="narrow"] .ghb-drawer-tabs {
@@ -3394,20 +3590,319 @@ export const STYLES = `
     word-break: break-all;
   }
 
-  /* --- 抽屉顶部关联关系条与跳转历史 --- */
+  /* --- 抽屉顶部局部关系图与跳转历史（#51，可视化 1 跳图替代扁平 chips） --- */
 
   .ghb-drawer-relations {
     flex: 1 1 100%;
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 4px;
     min-width: 0;
     padding-top: 4px;
+    flex-shrink: 0;
   }
 
   .ghb-drawer-relations[hidden] {
     display: none;
+  }
+
+  .ghb-drawer-graph-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 6px;
+  }
+
+  .ghb-drawer-graph-title {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--ghb-muted);
+  }
+
+  .ghb-drawer-graph-toggle {
+    flex: none;
+    padding: 2px 8px;
+    border: 1px solid var(--ghb-line);
+    border-radius: 5px;
+    background: transparent;
+    color: var(--ghb-muted);
+    font: inherit;
+    font-size: 10.5px;
+    cursor: pointer;
+  }
+
+  .ghb-drawer-graph-toggle:hover {
+    border-color: var(--ghb-accent-border);
+    color: var(--ghb-accent);
+  }
+
+  .ghb-drawer-graph-body {
+    max-height: 176px;
+    min-height: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
+    padding: 8px 10px;
+    border: 1px solid var(--ghb-line-soft);
+    border-radius: 8px;
+    background: rgba(127, 127, 127, 0.04);
+  }
+
+  .ghb-drawer-graph-body[hidden] {
+    display: none;
+  }
+
+  /* 所属父级：层级归属单独一条，不再混进执行顺序的上游被阻堆里。 */
+  .ghb-head-top {
+    flex: 1 1 100%;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px 8px;
+    min-width: 0;
+  }
+
+  .ghb-head-top .ghb-refresh {
+    margin-left: auto;
+  }
+
+  .ghb-head-filter {
+    flex: 1 1 100%;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px 8px;
+    min-width: 0;
+  }
+
+  .ghb-head-filter .ghb-search {
+    flex: 1 1 160px;
+    max-width: 340px;
+  }
+
+  .ghb-head-filter .ghb-search-input {
+    width: 100%;
+  }
+
+  .ghb-drawer-graph-parent,
+  .ghb-drawer-graph-pr {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    min-width: 0;
+    margin-bottom: 8px;
+    padding: 4px 8px;
+    border: 1px solid var(--ghb-line-soft);
+    border-radius: 6px;
+    background: rgba(127, 127, 127, 0.06);
+  }
+
+  .ghb-drawer-graph-parent-label {
+    flex: none;
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    color: var(--ghb-muted);
+  }
+
+  .ghb-drawer-graph-parent .ghb-drawer-graph-node-wrap {
+    flex: 1 1 auto;
+    min-width: 120px;
+    width: auto;
+  }
+
+  /* 父级用中性描边区别于被阻的红色；已关闭节点降透明度 + 删除线 + ✓。 */
+  .ghb-drawer-graph-node--parent.ghb-rel-in {
+    color: var(--ghb-accent);
+    border-color: var(--ghb-accent-border);
+    background: var(--ghb-accent-bg-chip);
+  }
+
+  .ghb-drawer-graph-node--pr {
+    color: var(--ghb-pr-ink);
+    border-color: var(--ghb-pr-border);
+    background: var(--ghb-pr-bg);
+  }
+
+  .ghb-drawer-graph-node--soft {
+    border-style: dashed;
+  }
+
+  .ghb-drawer-graph-node--closed {
+    opacity: 0.62;
+  }
+
+  .ghb-drawer-graph-node--closed .ghb-drawer-graph-node-tag {
+    text-decoration: line-through;
+  }
+
+  .ghb-drawer-graph-node-done {
+    flex: none;
+    font-weight: 700;
+  }
+
+  .ghb-drawer-graph-stage {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 28px;
+    min-width: 100%;
+    width: max-content;
+    min-height: 44px;
+  }
+
+  .ghb-drawer-graph-stage[data-sides="up"] .ghb-drawer-graph-col--down,
+  .ghb-drawer-graph-stage[data-sides="down"] .ghb-drawer-graph-col--up {
+    display: none;
+  }
+
+  .ghb-drawer-graph-col {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    flex: 1 0 185px;
+    max-width: 300px;
+    min-width: 185px;
+  }
+
+  .ghb-drawer-graph-col--center {
+    flex: none;
+    min-width: 0;
+    max-width: none;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .ghb-drawer-graph-node-wrap {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+    width: 100%;
+  }
+
+  .ghb-drawer-graph-node-wrap > .ghb-drawer-graph-node {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .ghb-drawer-graph-expand {
+    flex: none;
+    height: 22px;
+    padding: 0 6px;
+    border: 1px solid var(--ghb-accent-border);
+    border-radius: 999px;
+    background: var(--ghb-accent-bg);
+    color: var(--ghb-accent);
+    font: inherit;
+    font-size: 10px;
+    font-weight: 600;
+    line-height: 1;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+
+  .ghb-drawer-graph-expand:hover {
+    filter: brightness(1.08);
+  }
+
+  .ghb-drawer-graph-expand[data-expanded="true"] {
+    background: transparent;
+    color: var(--ghb-muted);
+    border-color: var(--ghb-line);
+  }
+
+  .ghb-drawer-graph-col-head {
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    color: var(--ghb-faint);
+  }
+
+  .ghb-drawer-graph-empty {
+    font-size: 10.5px;
+    color: var(--ghb-faint);
+  }
+
+  .ghb-drawer-graph-node {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    max-width: 100%;
+    height: auto;
+    min-height: 24px;
+    padding: 3px 8px;
+    text-align: left;
+  }
+
+  .ghb-drawer-graph-node-tag {
+    flex: none;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  .ghb-drawer-graph-node-text {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    opacity: 0.88;
+    font-weight: 400;
+  }
+
+  .ghb-drawer-graph-node--center {
+    padding: 6px 12px;
+    border: 2px solid var(--ghb-accent-border);
+    border-radius: 8px;
+    background: var(--ghb-accent-bg);
+    color: ${FOREGROUND};
+    font: inherit;
+    font-size: 11.5px;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 140px;
+  }
+
+  .ghb-drawer-graph-edges {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    display: block;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    overflow: visible;
+  }
+
+  .ghb-drawer-graph-edge {
+    fill: none;
+    stroke-width: 1.5;
+    stroke-linecap: round;
+  }
+
+  .ghb-drawer-graph-edge--hard {
+    stroke: var(--ghb-accent);
+  }
+
+  .ghb-drawer-graph-edge--soft {
+    stroke: var(--ghb-soft-line);
+    stroke-dasharray: 4 3;
+  }
+
+  .ghb-drawer-graph-dot--hard {
+    fill: var(--ghb-accent);
+  }
+
+  .ghb-drawer-graph-dot--soft {
+    fill: var(--ghb-soft-line);
   }
 
   .ghb-drawer-rel-chip {
