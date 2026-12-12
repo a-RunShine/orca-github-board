@@ -631,7 +631,7 @@ test('reopening the drawer re-attaches the ResizeObserver disconnected by close'
     assert.ok(observes >= 1, `expected observe after open, got ${observes}`)
     drawer.close()
     assert.equal(drawer.isOpen(), false)
-    assert.equal(disconnects, 1)
+    assert.ok(disconnects >= 1, `expected disconnect after close, got ${disconnects}`)
     const afterClose = observes
     drawer.openIssue({ number: 7, title: 'Root issue', url: 'https://github.com/acme/demo/issues/7' })
     await flush()

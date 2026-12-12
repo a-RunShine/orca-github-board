@@ -294,16 +294,22 @@ function nodeLabel(node: GraphNode): string {
   return `${node.prefix} #${node.number}${title}`
 }
 
+const stageObservers = new WeakMap<HTMLElement, ResizeObserver>()
+
 /**
  * Renders the 1-hop 局部关系图 into `host`: a header row with the
- * 收起/展开 toggle plus a 3-column body (upstream → center → downstream)
- * with an inline SVG edge per relation (solid = 硬关系, dashed = 软关系).
+ * 收起/展开 toggle plus a 3-column stage (upstream → center → downstream)
+ * with real cubic-Bezier SVG connectors measured against node positions
+ * (solid = 硬关系, dashed = 软关系).
  * In-repo nodes keep the legacy `ghb-drawer-rel-chip` /
  * `ghb-drawer-rel-external` classes so older drawer-history assertions
  * keep working; the new `ghb-drawer-graph-*` classes carry band + edge.
  */
 export function renderLocalGraph(host: HTMLElement, options: RenderLocalGraphOptions): void {
   const { graph, collapsed, onNavigate, onOpenExternal, onToggle } = options
+  stageObservers.get(host)?.disconnect()
+  stageObservers.delete(host)
+
   host.replaceChildren()
   host.dataset.collapsed = collapsed ? 'true' : 'false'
 
@@ -325,6 +331,13 @@ export function renderLocalGraph(host: HTMLElement, options: RenderLocalGraphOpt
   const body = element('div', 'ghb-drawer-graph-body')
   body.hidden = collapsed
 
+  const hasUp = graph.upstream.length > 0
+  const hasDown = graph.downstream.length > 0
+  const stage = element('div', 'ghb-drawer-graph-stage')
+  stage.dataset.sides = hasUp && hasDown ? 'both' : hasUp ? 'up' : hasDown ? 'down' : 'none'
+
+  const nodeElements = new Map<GraphNode, HTMLElement>()
+
   const paintNode = (node: GraphNode, bandClass: string): HTMLElement => {
     if (node.kind === 'cross') {
       const chip = element(
@@ -344,12 +357,12 @@ export function renderLocalGraph(host: HTMLElement, options: RenderLocalGraphOpt
         const url = graphReferenceUrl(node.ref ?? '', node.crossKind ?? 'issue')
         if (url) onOpenExternal(url)
       })
+      nodeElements.set(node, chip)
       return chip
     }
     const chip = element(
       'button',
-      `ghb-drawer-graph-node ghb-drawer-rel-chip ghb-rel-chip ghb-rel-${node.tone === 'hard' ? (node.band === 'upstream' ? 'in' : 'out') : 'soft'}`,
-      `${node.prefix} #${node.number}`
+      `ghb-drawer-graph-node ghb-drawer-rel-chip ghb-rel-chip ghb-rel-${node.tone === 'hard' ? (node.band === 'upstream' ? 'in' : 'out') : 'soft'}`
     )
     chip.type = 'button'
     chip.dataset.kind = node.kind
@@ -357,20 +370,27 @@ export function renderLocalGraph(host: HTMLElement, options: RenderLocalGraphOpt
     chip.dataset.band = node.band
     chip.dataset.edge = node.tone
     chip.classList.add(bandClass)
+    chip.append(
+      element('span', 'ghb-drawer-graph-node-tag', `${node.prefix} #${node.number}`)
+    )
+    if (node.title) {
+      chip.append(element('span', 'ghb-drawer-graph-node-text', node.title))
+    }
     const label = nodeLabel(node)
     chip.title = `${label}（点击在抽屉内打开）`
     chip.setAttribute('aria-label', `${label}（点击在抽屉内打开）`)
     const targetKind = node.kind === 'pr' ? 'pr' : 'issue'
     const targetNumber = node.number ?? 0
     chip.addEventListener('click', () => onNavigate(targetKind, targetNumber))
+    nodeElements.set(node, chip)
     return chip
   }
 
   const upCol = element('div', 'ghb-drawer-graph-col ghb-drawer-graph-col--up')
   upCol.dataset.band = 'upstream'
-  const upHead = element('span', 'ghb-drawer-graph-col-head', `上游 ${graph.upstream.length}`)
-  upCol.append(upHead)
-  if (graph.upstream.length === 0) {
+  upCol.dataset.empty = hasUp ? 'false' : 'true'
+  upCol.append(element('span', 'ghb-drawer-graph-col-head', `上游 ${graph.upstream.length}`))
+  if (!hasUp) {
     upCol.append(element('span', 'ghb-drawer-graph-empty', '无'))
   } else {
     for (const node of graph.upstream) {
@@ -400,9 +420,9 @@ export function renderLocalGraph(host: HTMLElement, options: RenderLocalGraphOpt
 
   const downCol = element('div', 'ghb-drawer-graph-col ghb-drawer-graph-col--down')
   downCol.dataset.band = 'downstream'
-  const downHead = element('span', 'ghb-drawer-graph-col-head', `下游 ${graph.downstream.length}`)
-  downCol.append(downHead)
-  if (graph.downstream.length === 0) {
+  downCol.dataset.empty = hasDown ? 'false' : 'true'
+  downCol.append(element('span', 'ghb-drawer-graph-col-head', `下游 ${graph.downstream.length}`))
+  if (!hasDown) {
     downCol.append(element('span', 'ghb-drawer-graph-empty', '无'))
   } else {
     for (const node of graph.downstream) {
@@ -410,43 +430,84 @@ export function renderLocalGraph(host: HTMLElement, options: RenderLocalGraphOpt
     }
   }
 
-  // Schematic inline SVG connectors: one <line> per relation, solid for
-  // 硬关系 and dashed for 软关系. Coordinates are schematic (no layout
-  // measurement in narrow panels); the line count + dash style is what the
-  // board + tests assert on.
   const svg = svgElement('svg', 'ghb-drawer-graph-edges')
   svg.setAttribute('aria-hidden', 'true')
   const all = [...graph.upstream, ...graph.downstream]
-  const rows = Math.max(all.length, 1)
-  all.forEach((node, index) => {
-    const line = svgElement('line', `ghb-drawer-graph-edge ghb-drawer-graph-edge--${node.tone}`)
-    const y = 12 + index * (120 / Math.max(rows, 1))
-    if (node.band === 'upstream') {
-      line.setAttribute('x1', '8')
-      line.setAttribute('y1', String(Math.round(y)))
-      line.setAttribute('x2', '50')
-      line.setAttribute('y2', '60')
-    } else {
-      line.setAttribute('x1', '50')
-      line.setAttribute('y1', '60')
-      line.setAttribute('x2', '92')
-      line.setAttribute('y2', String(Math.round(y)))
-    }
-    line.setAttribute('data-edge', node.tone)
-    line.setAttribute('data-band', node.band)
-    line.dataset.edge = node.tone
-    line.dataset.band = node.band
+  const edgeBindings: Array<{ node: GraphNode; path: SVGElement; dot: SVGElement }> = []
+
+  for (const node of all) {
+    const path = svgElement('path', `ghb-drawer-graph-edge ghb-drawer-graph-edge--${node.tone}`)
+    path.setAttribute('data-edge', node.tone)
+    path.setAttribute('data-band', node.band)
+    path.dataset.edge = node.tone
+    path.dataset.band = node.band
     if (node.kind !== 'cross' && node.number !== undefined) {
-      line.setAttribute('data-number', String(node.number))
-      line.dataset.number = String(node.number)
+      path.setAttribute('data-number', String(node.number))
+      path.dataset.number = String(node.number)
     }
     if (node.ref) {
-      line.setAttribute('data-ref', node.ref)
-      line.dataset.ref = node.ref
+      path.setAttribute('data-ref', node.ref)
+      path.dataset.ref = node.ref
     }
-    svg.append(line)
-  })
+    const dot = svgElement('circle', `ghb-drawer-graph-dot ghb-drawer-graph-dot--${node.tone}`)
+    dot.setAttribute('r', '2.4')
+    svg.append(path, dot)
+    edgeBindings.push({ node, path, dot })
+  }
 
-  body.append(upCol, centerCol, downCol, svg)
+  const layoutEdges = (): void => {
+    if (body.hidden) return
+    if (typeof stage.getBoundingClientRect !== 'function') return
+    const stageRect = stage.getBoundingClientRect()
+    const centerRect = centerNode.getBoundingClientRect()
+    if (!stageRect || !centerRect || stageRect.width <= 0 || stageRect.height <= 0) return
+
+    const w = Math.ceil(stageRect.width)
+    const h = Math.ceil(stageRect.height)
+    svg.setAttribute('viewBox', `0 0 ${w} ${h}`)
+    svg.setAttribute('width', String(w))
+    svg.setAttribute('height', String(h))
+
+    const centerY = centerRect.top + centerRect.height / 2 - stageRect.top
+    const centerLeft = centerRect.left - stageRect.left
+    const centerRight = centerRect.right - stageRect.left
+
+    for (const { node, path, dot } of edgeBindings) {
+      const nodeEl = nodeElements.get(node)
+      if (!nodeEl || typeof nodeEl.getBoundingClientRect !== 'function') continue
+      const rect = nodeEl.getBoundingClientRect()
+      if (rect.width <= 0 && rect.height <= 0) continue
+
+      const nodeY = rect.top + rect.height / 2 - stageRect.top
+      const isUp = node.band === 'upstream'
+      const x1 = isUp ? rect.right - stageRect.left + 1 : centerRight + 1
+      const y1 = isUp ? nodeY : centerY
+      const x2 = isUp ? centerLeft - 3 : rect.left - stageRect.left - 3
+      const y2 = isUp ? centerY : nodeY
+      const span = Math.max(14, Math.abs(x2 - x1) * 0.5)
+      path.setAttribute(
+        'd',
+        `M ${x1.toFixed(1)} ${y1.toFixed(1)} C ${(x1 + span).toFixed(1)} ${y1.toFixed(1)}, ${(x2 - span).toFixed(1)} ${y2.toFixed(1)}, ${x2.toFixed(1)} ${y2.toFixed(1)}`
+      )
+      dot.setAttribute('cx', x2.toFixed(1))
+      dot.setAttribute('cy', y2.toFixed(1))
+    }
+  }
+
+  stage.append(svg, upCol, centerCol, downCol)
+  body.append(stage)
   host.append(body)
+
+  if (!collapsed) {
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => layoutEdges())
+    } else {
+      layoutEdges()
+    }
+    if (typeof ResizeObserver === 'function') {
+      const observer = new ResizeObserver(() => layoutEdges())
+      observer.observe(stage)
+      stageObservers.set(host, observer)
+    }
+  }
 }

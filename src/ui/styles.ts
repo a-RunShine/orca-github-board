@@ -3612,15 +3612,11 @@ export const STYLES = `
   }
 
   .ghb-drawer-graph-body {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-    gap: 8px;
-    align-items: start;
-    max-height: 160px;
+    max-height: 168px;
     min-height: 0;
     overflow: auto;
     overflow-x: hidden;
-    padding: 8px;
+    padding: 8px 10px;
     border: 1px solid var(--ghb-line-soft);
     border-radius: 8px;
     background: rgba(127, 127, 127, 0.04);
@@ -3630,10 +3626,34 @@ export const STYLES = `
     display: none;
   }
 
+  .ghb-drawer-graph-stage {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    column-gap: 28px;
+    align-items: center;
+    min-height: 44px;
+  }
+
+  .ghb-drawer-graph-stage[data-sides="up"] {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .ghb-drawer-graph-stage[data-sides="down"] {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .ghb-drawer-graph-stage[data-sides="up"] .ghb-drawer-graph-col--down,
+  .ghb-drawer-graph-stage[data-sides="down"] .ghb-drawer-graph-col--up {
+    display: none;
+  }
+
   .ghb-drawer-graph-col {
+    position: relative;
+    z-index: 1;
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: 5px;
     min-width: 0;
   }
 
@@ -3655,35 +3675,62 @@ export const STYLES = `
   }
 
   .ghb-drawer-graph-node {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
     max-width: 100%;
+    height: auto;
+    min-height: 24px;
+    padding: 3px 8px;
+    text-align: left;
+  }
+
+  .ghb-drawer-graph-node-tag {
+    flex: none;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  .ghb-drawer-graph-node-text {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    opacity: 0.88;
+    font-weight: 400;
   }
 
   .ghb-drawer-graph-node--center {
-    padding: 5px 10px;
+    padding: 6px 12px;
     border: 2px solid var(--ghb-accent-border);
     border-radius: 8px;
     background: var(--ghb-accent-bg);
     color: ${FOREGROUND};
     font: inherit;
-    font-size: 11px;
+    font-size: 11.5px;
     font-weight: 600;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-    max-width: 160px;
+    max-width: 140px;
   }
 
   .ghb-drawer-graph-edges {
-    grid-column: 1 / -1;
+    position: absolute;
+    inset: 0;
+    z-index: 0;
     display: block;
     width: 100%;
-    height: 24px;
+    height: 100%;
+    pointer-events: none;
     overflow: visible;
   }
 
   .ghb-drawer-graph-edge {
     fill: none;
-    stroke-width: 1.6;
+    stroke-width: 1.5;
+    stroke-linecap: round;
   }
 
   .ghb-drawer-graph-edge--hard {
@@ -3693,6 +3740,14 @@ export const STYLES = `
   .ghb-drawer-graph-edge--soft {
     stroke: var(--ghb-soft-line);
     stroke-dasharray: 4 3;
+  }
+
+  .ghb-drawer-graph-dot--hard {
+    fill: var(--ghb-accent);
+  }
+
+  .ghb-drawer-graph-dot--soft {
+    fill: var(--ghb-soft-line);
   }
 
   .ghb-drawer-rel-chip {
