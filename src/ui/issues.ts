@@ -100,18 +100,6 @@ type InteractionOptions = {
 export function renderIssueView(model: BoardModel, options: IssueViewOptions): HTMLElement {
   const view = element('div', 'ghb-issue-view')
   view.dataset.narrow = options.surface === 'panel' ? 'true' : 'false'
-  const toolbar = element('div', 'ghb-issue-toolbar')
-  const hidden = model.counts.hiddenIssues
-  toolbar.append(
-    element(
-      'span',
-      'ghb-issue-scope',
-      hidden > 0
-        ? `共 ${model.issues.length} 个 issue · 已隐藏 ${hidden} 个`
-        : `共 ${model.issues.length} 个 issue`
-    )
-  )
-  view.append(toolbar)
 
   const tree = element('div', 'ghb-tree')
   const content = element('div', 'ghb-tree-content')
@@ -168,21 +156,6 @@ export function renderIssueView(model: BoardModel, options: IssueViewOptions): H
   view.dataset.lines = options.lines === true ? 'true' : 'false'
   view.dataset.rail = railOn ? 'true' : 'false'
 
-  // The legend describes what is actually drawn: a persisted toggle on a narrow
-  // page must not advertise lines or a rail the layout is not showing.
-  const legend = element('p', 'ghb-issue-legend')
-  const updateLegend = (): void => {
-    const linesOn = options.lines === true && isWidePage()
-    const text = linesOn
-      ? '红色线 = 谁阻塞它 · 蓝色线 = 它阻塞谁 · 每次只画悬停或钉住的那一行 · 钉住后滚动时线不消失'
-      : '红色 chip = 被 #x 阻塞 · 蓝色 chip = 阻塞 #x · 灰色 chip = 重复 / 相关 · 悬停或聚焦一行高亮相关行'
-    legend.textContent = railOn
-      ? `${text} · 依赖轨道 = 所有阻塞边，悬停一行高亮它的边`
-      : text
-  }
-  updateLegend()
-  view.append(legend)
-
   const deferred = (run: () => void): (() => void) => {
     let queued = false
     return () => {
@@ -230,8 +203,6 @@ export function renderIssueView(model: BoardModel, options: IssueViewOptions): H
     }
     const wideValue = wide ? 'true' : 'false'
     if (view.dataset.wide !== wideValue) view.dataset.wide = wideValue
-    // The legend and the gutter both follow the effective wide mode.
-    updateLegend()
     paint()
   }
   // Measure first, so the gutter flag is set before the first paint frame.

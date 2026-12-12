@@ -458,13 +458,16 @@ export function renderLocalGraph(host: HTMLElement, options: RenderLocalGraphOpt
   const body = element('div', 'ghb-drawer-graph-body')
   body.hidden = collapsed
 
-  // Hierarchy (父) is not execution order: lift it out of the 上游 column
-  // into a dedicated bar, while keeping the builder output untouched.
+  // Hierarchy (父) and linked PRs are not execution-order blockers: lift them out
+  // of the graph columns into dedicated top bars while keeping builder output intact.
   const parentNodes = graph.upstream.filter((node) => node.prefix === '父')
   const execUpstream = graph.upstream.filter((node) => node.prefix !== '父')
+  const prNodes = graph.downstream.filter((node) => node.kind === 'pr')
+  const execDownstream = graph.downstream.filter((node) => node.kind !== 'pr')
   const hasParent = parentNodes.length > 0
+  const hasPrs = prNodes.length > 0
   const hasUp = execUpstream.length > 0
-  const hasDown = graph.downstream.length > 0
+  const hasDown = execDownstream.length > 0
 
   type EdgeLink = {
     sourceKey: string
@@ -483,7 +486,7 @@ export function renderLocalGraph(host: HTMLElement, options: RenderLocalGraphOpt
   const extraEdges: EdgeLink[] = []
   const childrenByParent = new Map<string, GraphNode[]>()
 
-  let frontier: GraphNode[] = graph.downstream
+  let frontier: GraphNode[] = execDownstream
   let depth = 0
   while (frontier.length > 0 && depth < 6) {
     const nextLayer: GraphNode[] = []
@@ -628,6 +631,16 @@ export function renderLocalGraph(host: HTMLElement, options: RenderLocalGraphOpt
     }
   }
 
+  let prBar: HTMLElement | null = null
+  if (hasPrs) {
+    prBar = element('div', 'ghb-drawer-graph-pr')
+    prBar.dataset.band = 'downstream'
+    prBar.append(element('span', 'ghb-drawer-graph-parent-label', '关联 PR'))
+    for (const node of prNodes) {
+      prBar.append(paintNode(node, 'ghb-drawer-graph-node--pr-bar', false))
+    }
+  }
+
   const upCol = element('div', 'ghb-drawer-graph-col ghb-drawer-graph-col--up')
   upCol.dataset.band = 'upstream'
   upCol.dataset.empty = hasUp ? 'false' : 'true'
@@ -664,12 +677,12 @@ export function renderLocalGraph(host: HTMLElement, options: RenderLocalGraphOpt
   const downCol = element('div', 'ghb-drawer-graph-col ghb-drawer-graph-col--down')
   downCol.dataset.band = 'downstream'
   downCol.dataset.empty = hasDown ? 'false' : 'true'
-  const downHeadText = extraLayers.length > 0 ? `第 1 层 · ${graph.downstream.length}` : `下游 ${graph.downstream.length}`
+  const downHeadText = extraLayers.length > 0 ? `第 1 层 · ${execDownstream.length}` : `下游 ${execDownstream.length}`
   downCol.append(element('span', 'ghb-drawer-graph-col-head', downHeadText))
   if (!hasDown) {
     downCol.append(element('span', 'ghb-drawer-graph-empty', '无'))
   } else {
-    for (const node of graph.downstream) {
+    for (const node of execDownstream) {
       downCol.append(paintNode(node, 'ghb-drawer-graph-node--down', true))
     }
   }
@@ -746,6 +759,15 @@ export function renderLocalGraph(host: HTMLElement, options: RenderLocalGraphOpt
     svg.setAttribute('height', String(h))
 
     for (const { link, path, dot } of edgeBindings) {
+      // 所属父级与关联 PR 独立展示在顶部条里，不画斜穿执行顺序图的水平连线。
+      if (
+        (link.band === 'upstream' && link.target.prefix === '父') ||
+        (link.band === 'downstream' && link.target.kind === 'pr')
+      ) {
+        path.style.display = 'none'
+        dot.style.display = 'none'
+        continue
+      }
       const fromEl =
         link.band === 'upstream'
           ? anchorElements.get(link.sourceKey)
@@ -775,7 +797,9 @@ export function renderLocalGraph(host: HTMLElement, options: RenderLocalGraphOpt
   }
 
   stage.append(svg, upCol, centerCol, downCol, ...extraCols)
+  if (!hasUp && !hasDown) stage.hidden = true
   if (parentBar) body.append(parentBar)
+  if (prBar) body.append(prBar)
   body.append(stage)
   host.append(body)
 

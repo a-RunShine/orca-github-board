@@ -428,7 +428,10 @@ test('graph renders parent bar, execution-order upstream, highlighted center and
   assert.equal(centerNode.getAttribute('aria-current'), 'true')
   assert.ok(down.textContent.includes('#8'))
   assert.ok(down.textContent.includes('#11'))
-  assert.ok(down.textContent.includes('#21'))
+  const prBar = backdrop.findByClass('ghb-drawer-graph-pr')[0]
+  assert.ok(prBar)
+  assert.ok(prBar.textContent.includes('#21'))
+  assert.ok(!down.textContent.includes('#21'))
   assert.ok(down.textContent.includes('#12'))
   assert.ok(down.textContent.includes('#13'))
   assert.ok(down.textContent.includes('other/repo#99'))
@@ -639,7 +642,9 @@ test('PR graph lists closed issues and same-issue PRs as hard downstream edges',
   const backdrop = drawer.element as unknown as FakeElement
   const down = backdrop.findByClass('ghb-drawer-graph-col--down')[0]
   assert.ok(down.textContent.includes('#7'))
-  assert.ok(down.textContent.includes('#22'))
+  const prBar = backdrop.findByClass('ghb-drawer-graph-pr')[0]
+  assert.ok(prBar)
+  assert.ok(prBar.textContent.includes('#22'))
   const edges = backdrop.findByClass('ghb-drawer-graph-edge')
   const closesEdge = edges.find((el) => el.dataset.number === '7')
   assert.equal(closesEdge?.dataset.edge, 'hard')

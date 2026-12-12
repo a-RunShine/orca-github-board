@@ -3655,7 +3655,39 @@ export const STYLES = `
   }
 
   /* 所属父级：层级归属单独一条，不再混进执行顺序的上游被阻堆里。 */
-  .ghb-drawer-graph-parent {
+  .ghb-head-top {
+    flex: 1 1 100%;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px 8px;
+    min-width: 0;
+  }
+
+  .ghb-head-top .ghb-refresh {
+    margin-left: auto;
+  }
+
+  .ghb-head-filter {
+    flex: 1 1 100%;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px 8px;
+    min-width: 0;
+  }
+
+  .ghb-head-filter .ghb-search {
+    flex: 1 1 160px;
+    max-width: 340px;
+  }
+
+  .ghb-head-filter .ghb-search-input {
+    width: 100%;
+  }
+
+  .ghb-drawer-graph-parent,
+  .ghb-drawer-graph-pr {
     display: flex;
     align-items: center;
     gap: 6px;

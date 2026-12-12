@@ -73,19 +73,6 @@ export function renderWaveView(model: BoardModel, options: WaveViewOptions): HTM
   const view = element('div', 'ghb-issue-view ghb-wave-view')
   view.dataset.narrow = options.surface === 'panel' ? 'true' : 'false'
 
-  const toolbar = element('div', 'ghb-issue-toolbar')
-  const hidden = model.counts.hiddenIssues
-  toolbar.append(
-    element(
-      'span',
-      'ghb-issue-scope',
-      hidden > 0
-        ? `共 ${model.issues.length} 个 issue · 已隐藏 ${hidden} 个`
-        : `共 ${model.issues.length} 个 issue`
-    )
-  )
-  view.append(toolbar)
-
   const context: RenderContext = {
     model,
     byNumber: new Map(model.issues.map((issue) => [issue.number, issue])),

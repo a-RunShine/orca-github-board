@@ -215,25 +215,19 @@ function buildShell(root: HTMLElement, surface: BoardSurface): Elements {
     closedRange.append(node)
   }
   closedRange.value = 'open'
-  closedRangeWrap.append(el('span', 'ghb-closed-range-label', '已关闭'), closedRange)
+  closedRangeWrap.append(closedRange)
 
   const refresh = el('button', 'ghb-refresh', '刷新')
   refresh.type = 'button'
   refresh.setAttribute('aria-label', '刷新')
 
-  header.append(
-    heading,
-    switches,
-    demo,
-    repo,
-    pinned,
-    follow,
-    linesLabel,
-    railLabel,
-    searchWrap,
-    closedRangeWrap,
-    refresh
-  )
+  const headTop = el('div', 'ghb-head-top')
+  headTop.append(heading, demo, repo, pinned, follow, refresh)
+
+  const headFilter = el('div', 'ghb-head-filter')
+  headFilter.append(searchWrap, closedRangeWrap, linesLabel, railLabel)
+
+  header.append(headTop, switches, headFilter)
 
   const body = el('main', 'ghb-body')
   body.setAttribute('aria-live', 'polite')
@@ -943,13 +937,15 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
       elements.body.replaceChildren(...children)
       return
     }
+    const hiddenPart =
+      model.counts.hiddenIssues > 0 ? ` · 已隐藏 ${model.counts.hiddenIssues}` : ''
     children.push(
       el(
         'p',
         'ghb-counts',
         isLocal
-          ? `开放 issue ${model.counts.openIssues} · 刷新于 ${formatTime(model.fetchedAt)}`
-          : `开放 issue ${model.counts.openIssues} · 开放 PR ${model.counts.openPrs} · 刷新于 ${formatTime(model.fetchedAt)}`
+          ? `开放 issue ${model.counts.openIssues}${hiddenPart} · 刷新于 ${formatTime(model.fetchedAt)}`
+          : `开放 issue ${model.counts.openIssues} · 开放 PR ${model.counts.openPrs}${hiddenPart} · 刷新于 ${formatTime(model.fetchedAt)}`
       )
     )
     // 本地筛选有、筛后无：给明确的“无匹配”提示，而不是各视图的空仓库文案。
