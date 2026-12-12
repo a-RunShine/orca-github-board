@@ -915,6 +915,14 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
     paintBody()
   }
 
+  /** Group collapse shared by the tree and execution-order layouts; kept per workspace. */
+  function toggleGroup(key: string): void {
+    if (collapsedGroups.has(key)) collapsedGroups.delete(key)
+    else collapsedGroups.add(key)
+    persistWorkspaceUiState()
+    if (current) paintBody()
+  }
+
   /** GitHub Issue rows and 尾部关联 Issue chips open the 详情抽屉 in place. */
   function openIssueDrawer(issue: IssueNode): void {
     drawer.openIssue({ number: issue.number, title: issue.title, url: issue.url })
@@ -974,6 +982,8 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
         surface,
         showClosed,
         signal,
+        collapsedGroups,
+        onToggleGroup: toggleGroup,
         onFocus: (number) => focusIssue(model, number),
         onIssueOpen: openIssueDrawer
       })
@@ -986,6 +996,8 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
       lines: state.issueLines,
       rail: state.issueRail,
       pinned: state.issuePinned,
+      collapsedGroups,
+      onToggleGroup: toggleGroup,
       onPinChange: (number) => {
         // Pin changes repaint only the lines inside the view; keep the model and no request.
         state = setIssuePinned(state, number)

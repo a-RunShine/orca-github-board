@@ -1417,9 +1417,10 @@ export const STYLES = `
   .ghb-rail-chain-8 { stroke: var(--ghb-chain-8); }
 
   /* --- Issue execution order (waves) ---
-     The numbered circle is the start of its wave's rule line, and the rules are
-     spaced down a single spine, so sequence reads from position rather than from
-     a "第 N 波" heading on every batch. */
+     Each wave steps one indent further right than the previous one, so sequence
+     reads from position; the numbered circle sits on the wave's own left edge
+     and steps with it (ADR-0009). Indents cap so long chains and narrow columns
+     keep titles readable: wide 18px/step up to 72px, narrow 12px/step up to 36px. */
   .ghb-wave-view {
     margin-bottom: 18px;
   }
@@ -1436,6 +1437,59 @@ export const STYLES = `
     gap: 8px;
     min-width: 0;
     padding: 0 0 10px;
+    cursor: pointer;
+    border-radius: 6px;
+  }
+
+  .ghb-wave-group-head:focus-visible {
+    outline: 2px solid var(--ghb-accent-3);
+    outline-offset: 2px;
+  }
+
+  .ghb-group-chevron {
+    flex: none;
+    width: 14px;
+    text-align: center;
+    font-size: 10px;
+    color: var(--ghb-muted);
+  }
+
+  button.ghb-group-chevron {
+    padding: 0 2px;
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--ghb-muted);
+    font: inherit;
+    font-size: 10px;
+    cursor: pointer;
+  }
+
+  button.ghb-group-chevron:hover {
+    background: rgba(127, 127, 127, 0.16);
+    color: ${FOREGROUND};
+  }
+
+  button.ghb-group-chevron:focus-visible {
+    outline: 2px solid var(--ghb-accent-3);
+    outline-offset: 1px;
+  }
+
+  .ghb-issue-group-head {
+    cursor: pointer;
+  }
+
+  .ghb-issue-group-head:focus-visible {
+    outline: 2px solid var(--ghb-accent-3);
+    outline-offset: -2px;
+  }
+
+  .ghb-issue-group-head.ghb-group-root {
+    cursor: default;
+  }
+
+  .ghb-issue-group-head.ghb-group-root:focus-visible {
+    outline-offset: -2px;
   }
 
   .ghb-wave-summary {
@@ -1450,19 +1504,11 @@ export const STYLES = `
     padding-left: 34px;
   }
 
-  /* The spine connects the wave numbers; it stops at the last circle's row. */
-  .ghb-wave-list::before {
-    content: "";
-    position: absolute;
-    left: 9px;
-    top: 9px;
-    bottom: 6px;
-    width: 1px;
-    background: var(--ghb-line-soft);
-  }
-
   .ghb-wave {
     position: relative;
+    min-width: 0;
+    /* Stepped indent: raw step comes from --wave-step, capped here. */
+    margin-left: min(calc(var(--wave-step, 0) * 18px), 72px);
     padding: 16px 0 6px;
   }
 
@@ -1577,16 +1623,13 @@ export const STYLES = `
     min-width: 34px;
   }
 
-  /* 380px: the gutter tightens; labels, people and the shortcut give way. */
+  /* 380px: the gutter tightens and the step shrinks; labels, people and the shortcut give way. */
   .ghb-issue-view[data-narrow="true"] .ghb-wave-list {
     padding-left: 28px;
   }
 
-  .ghb-issue-view[data-narrow="true"] .ghb-wave-list::before {
-    left: 8px;
-  }
-
   .ghb-issue-view[data-narrow="true"] .ghb-wave {
+    margin-left: min(calc(var(--wave-step, 0) * 12px), 36px);
     padding: 14px 0 4px;
   }
 
