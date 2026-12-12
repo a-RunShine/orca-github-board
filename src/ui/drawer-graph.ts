@@ -96,6 +96,13 @@ export function buildLocalGraph(item: GraphItem, model: BoardModel | null): Loca
 
   const upstream: GraphNode[] = []
   const downstream: GraphNode[] = []
+  const subIssueSet = item.kind === 'issue' ? new Set(model.issues.find((e) => e.number === item.number)?.subIssues ?? []) : new Set<number>()
+  const isBlockedBySiblingSub = (num: number): boolean => {
+    if (subIssueSet.size <= 1) return false
+    const entry = model.issues.find((e) => e.number === num)
+    if (!entry) return false
+    return entry.blockedBy.some((blocker) => blocker !== num && subIssueSet.has(blocker))
+  }
 
   if (item.kind === 'issue') {
     const node = model.issues.find((entry) => entry.number === item.number)
@@ -138,7 +145,11 @@ export function buildLocalGraph(item: GraphItem, model: BoardModel | null): Loca
         band: 'upstream'
       })
     }
-    for (const number of node.subIssues) {
+    // 按执行顺序：如果子 issue 之间存在同组阻塞链，首层仅放第 1 波（无同组前置阻塞）的子项；
+    // 后续波次可通过点击前置节点的展开连接向右逐层展开。若全部子项成环则兜底全展示。
+    const wave1Subs = node.subIssues.filter((number) => !isBlockedBySiblingSub(number))
+    const initialSubs = wave1Subs.length > 0 ? wave1Subs : node.subIssues
+    for (const number of initialSubs) {
       downstream.push({
         key: `issue-${number}`,
         kind: 'issue',
@@ -282,6 +293,7 @@ export function buildLocalGraph(item: GraphItem, model: BoardModel | null): Loca
 
 export type RenderLocalGraphOptions = {
   graph: LocalGraph
+  model?: BoardModel | null
   collapsed: boolean
   onNavigate: (kind: 'issue' | 'pr', number: number) => void
   onOpenExternal: (url: string) => void
@@ -295,20 +307,67 @@ function nodeLabel(node: GraphNode): string {
 }
 
 const stageObservers = new WeakMap<HTMLElement, ResizeObserver>()
+const expandedByHost = new WeakMap<HTMLElement, { centerKey: string; expanded: Set<string> }>()
+
+function nextOrderChildren(
+  parent: GraphNode,
+  model: BoardModel | null | undefined,
+  seenKeys: Set<string>
+): GraphNode[] {
+  if (!model || parent.kind !== 'issue' || parent.number === undefined) return []
+  const entry = model.issues.find((e) => e.number === parent.number)
+  if (!entry) return []
+  const children: GraphNode[] = []
+  const added = new Set<string>()
+  for (const num of entry.blocking) {
+    const key = `issue-${num}`
+    if (seenKeys.has(key) || added.has(key)) continue
+    added.add(key)
+    children.push({
+      key,
+      kind: 'issue',
+      number: num,
+      prefix: '阻塞',
+      title: issueTitle(model, num),
+      tone: 'hard',
+      band: 'downstream'
+    })
+  }
+  for (const num of entry.subIssues) {
+    const key = `issue-${num}`
+    if (seenKeys.has(key) || added.has(key)) continue
+    added.add(key)
+    children.push({
+      key,
+      kind: 'issue',
+      number: num,
+      prefix: '子',
+      title: issueTitle(model, num),
+      tone: 'hard',
+      band: 'downstream'
+    })
+  }
+  return children
+}
 
 /**
- * Renders the 1-hop 局部关系图 into `host`: a header row with the
- * 收起/展开 toggle plus a 3-column stage (upstream → center → downstream)
- * with real cubic-Bezier SVG connectors measured against node positions
+ * Renders the 局部关系图 into `host`: a header row with the 收起/展开
+ * toggle plus a horizontally scrollable stage (upstream → center →
+ * wave-1 downstream → progressively expanded next-wave columns) with
+ * real cubic-Bezier SVG connectors measured against node positions
  * (solid = 硬关系, dashed = 软关系).
- * In-repo nodes keep the legacy `ghb-drawer-rel-chip` /
- * `ghb-drawer-rel-external` classes so older drawer-history assertions
- * keep working; the new `ghb-drawer-graph-*` classes carry band + edge.
  */
 export function renderLocalGraph(host: HTMLElement, options: RenderLocalGraphOptions): void {
-  const { graph, collapsed, onNavigate, onOpenExternal, onToggle } = options
+  const { graph, model, collapsed, onNavigate, onOpenExternal, onToggle } = options
   stageObservers.get(host)?.disconnect()
   stageObservers.delete(host)
+
+  let state = expandedByHost.get(host)
+  if (!state || state.centerKey !== graph.center.key) {
+    state = { centerKey: graph.center.key, expanded: new Set<string>() }
+    expandedByHost.set(host, state)
+  }
+  const expandedKeys = state.expanded
 
   host.replaceChildren()
   host.dataset.collapsed = collapsed ? 'true' : 'false'
@@ -333,19 +392,75 @@ export function renderLocalGraph(host: HTMLElement, options: RenderLocalGraphOpt
 
   const hasUp = graph.upstream.length > 0
   const hasDown = graph.downstream.length > 0
+
+  type EdgeLink = {
+    sourceKey: string
+    target: GraphNode
+    tone: GraphTone
+    band: 'upstream' | 'downstream'
+  }
+
+  // Build progressive execution-order columns to the right of layer 1.
+  const seenKeys = new Set<string>([
+    graph.center.key,
+    ...graph.upstream.map((n) => n.key),
+    ...graph.downstream.map((n) => n.key)
+  ])
+  const extraLayers: GraphNode[][] = []
+  const extraEdges: EdgeLink[] = []
+  const childrenByParent = new Map<string, GraphNode[]>()
+
+  let frontier: GraphNode[] = graph.downstream
+  let depth = 0
+  while (frontier.length > 0 && depth < 6) {
+    const nextLayer: GraphNode[] = []
+    const nextLayerKeys = new Set<string>()
+    for (const parent of frontier) {
+      const kids = nextOrderChildren(parent, model, seenKeys)
+      if (kids.length > 0) childrenByParent.set(parent.key, kids)
+      if (!expandedKeys.has(parent.key) || kids.length === 0) continue
+      for (const kid of kids) {
+        extraEdges.push({
+          sourceKey: parent.key,
+          target: kid,
+          tone: kid.tone,
+          band: 'downstream'
+        })
+        if (!nextLayerKeys.has(kid.key)) {
+          nextLayerKeys.add(kid.key)
+          nextLayer.push(kid)
+        }
+      }
+    }
+    if (nextLayer.length === 0) break
+    for (const key of nextLayerKeys) seenKeys.add(key)
+    extraLayers.push(nextLayer)
+    frontier = nextLayer
+    depth += 1
+  }
+  // Compute child counts for the deepest visible layer so its nodes also show +N ›.
+  for (const leaf of frontier) {
+    if (childrenByParent.has(leaf.key)) continue
+    const kids = nextOrderChildren(leaf, model, seenKeys)
+    if (kids.length > 0) childrenByParent.set(leaf.key, kids)
+  }
+
   const stage = element('div', 'ghb-drawer-graph-stage')
   stage.dataset.sides = hasUp && hasDown ? 'both' : hasUp ? 'up' : hasDown ? 'down' : 'none'
+  stage.dataset.depth = String(1 + extraLayers.length)
 
-  const nodeElements = new Map<GraphNode, HTMLElement>()
+  const anchorElements = new Map<string, HTMLElement>()
 
-  const paintNode = (node: GraphNode, bandClass: string): HTMLElement => {
+  const paintNode = (node: GraphNode, bandClass: string, allowExpand: boolean): HTMLElement => {
+    const wrap = element('div', 'ghb-drawer-graph-node-wrap')
+    let chip: HTMLElement
     if (node.kind === 'cross') {
-      const chip = element(
+      chip = element(
         'button',
         'ghb-drawer-graph-node ghb-drawer-rel-external',
         node.ref ?? node.title
       )
-      chip.type = 'button'
+      ;(chip as HTMLButtonElement).type = 'button'
       chip.dataset.ref = node.ref ?? ''
       chip.dataset.band = node.band
       chip.dataset.edge = node.tone
@@ -357,33 +472,59 @@ export function renderLocalGraph(host: HTMLElement, options: RenderLocalGraphOpt
         const url = graphReferenceUrl(node.ref ?? '', node.crossKind ?? 'issue')
         if (url) onOpenExternal(url)
       })
-      nodeElements.set(node, chip)
-      return chip
+    } else {
+      chip = element(
+        'button',
+        `ghb-drawer-graph-node ghb-drawer-rel-chip ghb-rel-chip ghb-rel-${node.tone === 'hard' ? (node.band === 'upstream' ? 'in' : 'out') : 'soft'}`
+      )
+      ;(chip as HTMLButtonElement).type = 'button'
+      chip.dataset.kind = node.kind
+      chip.dataset.number = String(node.number ?? '')
+      chip.dataset.band = node.band
+      chip.dataset.edge = node.tone
+      chip.classList.add(bandClass)
+      chip.append(
+        element('span', 'ghb-drawer-graph-node-tag', `${node.prefix} #${node.number}`)
+      )
+      if (node.title) {
+        chip.append(element('span', 'ghb-drawer-graph-node-text', node.title))
+      }
+      const label = nodeLabel(node)
+      chip.title = `${label}（点击在抽屉内打开）`
+      chip.setAttribute('aria-label', `${label}（点击在抽屉内打开）`)
+      const targetKind = node.kind === 'pr' ? 'pr' : 'issue'
+      const targetNumber = node.number ?? 0
+      chip.addEventListener('click', () => onNavigate(targetKind, targetNumber))
     }
-    const chip = element(
-      'button',
-      `ghb-drawer-graph-node ghb-drawer-rel-chip ghb-rel-chip ghb-rel-${node.tone === 'hard' ? (node.band === 'upstream' ? 'in' : 'out') : 'soft'}`
-    )
-    chip.type = 'button'
-    chip.dataset.kind = node.kind
-    chip.dataset.number = String(node.number ?? '')
-    chip.dataset.band = node.band
-    chip.dataset.edge = node.tone
-    chip.classList.add(bandClass)
-    chip.append(
-      element('span', 'ghb-drawer-graph-node-tag', `${node.prefix} #${node.number}`)
-    )
-    if (node.title) {
-      chip.append(element('span', 'ghb-drawer-graph-node-text', node.title))
+    wrap.append(chip)
+
+    const kids = allowExpand ? childrenByParent.get(node.key) ?? [] : []
+    if (kids.length > 0) {
+      const isExpanded = expandedKeys.has(node.key)
+      const expandBtn = element(
+        'button',
+        'ghb-drawer-graph-expand',
+        isExpanded ? '‹' : `+${kids.length} ›`
+      )
+      expandBtn.type = 'button'
+      expandBtn.dataset.expanded = isExpanded ? 'true' : 'false'
+      expandBtn.dataset.nodeKey = node.key
+      expandBtn.setAttribute('aria-expanded', isExpanded ? 'true' : 'false')
+      expandBtn.title = isExpanded
+        ? '收起下一层执行顺序'
+        : `展开下一层执行顺序（${kids.length} 项）`
+      expandBtn.setAttribute('aria-label', expandBtn.title)
+      expandBtn.addEventListener('click', (event) => {
+        event.stopPropagation()
+        if (expandedKeys.has(node.key)) expandedKeys.delete(node.key)
+        else expandedKeys.add(node.key)
+        renderLocalGraph(host, options)
+      })
+      wrap.append(expandBtn)
     }
-    const label = nodeLabel(node)
-    chip.title = `${label}（点击在抽屉内打开）`
-    chip.setAttribute('aria-label', `${label}（点击在抽屉内打开）`)
-    const targetKind = node.kind === 'pr' ? 'pr' : 'issue'
-    const targetNumber = node.number ?? 0
-    chip.addEventListener('click', () => onNavigate(targetKind, targetNumber))
-    nodeElements.set(node, chip)
-    return chip
+
+    anchorElements.set(node.key, wrap)
+    return wrap
   }
 
   const upCol = element('div', 'ghb-drawer-graph-col ghb-drawer-graph-col--up')
@@ -394,7 +535,7 @@ export function renderLocalGraph(host: HTMLElement, options: RenderLocalGraphOpt
     upCol.append(element('span', 'ghb-drawer-graph-empty', '无'))
   } else {
     for (const node of graph.upstream) {
-      upCol.append(paintNode(node, 'ghb-drawer-graph-node--up'))
+      upCol.append(paintNode(node, 'ghb-drawer-graph-node--up', false))
     }
   }
 
@@ -417,50 +558,76 @@ export function renderLocalGraph(host: HTMLElement, options: RenderLocalGraphOpt
   centerNode.setAttribute('aria-label', `当前${graph.center.kind === 'pr' ? 'PR' : 'Issue'} ${centerTitle}`)
   centerNode.setAttribute('aria-current', 'true')
   centerCol.append(centerNode)
+  anchorElements.set(graph.center.key, centerNode)
 
   const downCol = element('div', 'ghb-drawer-graph-col ghb-drawer-graph-col--down')
   downCol.dataset.band = 'downstream'
   downCol.dataset.empty = hasDown ? 'false' : 'true'
-  downCol.append(element('span', 'ghb-drawer-graph-col-head', `下游 ${graph.downstream.length}`))
+  const downHeadText = extraLayers.length > 0 ? `第 1 层 · ${graph.downstream.length}` : `下游 ${graph.downstream.length}`
+  downCol.append(element('span', 'ghb-drawer-graph-col-head', downHeadText))
   if (!hasDown) {
     downCol.append(element('span', 'ghb-drawer-graph-empty', '无'))
   } else {
     for (const node of graph.downstream) {
-      downCol.append(paintNode(node, 'ghb-drawer-graph-node--down'))
+      downCol.append(paintNode(node, 'ghb-drawer-graph-node--down', true))
     }
   }
 
+  const extraCols: HTMLElement[] = extraLayers.map((layer, index) => {
+    const col = element('div', 'ghb-drawer-graph-col ghb-drawer-graph-col--layer')
+    col.dataset.band = 'downstream'
+    col.dataset.layer = String(index + 2)
+    col.append(element('span', 'ghb-drawer-graph-col-head', `第 ${index + 2} 层 · ${layer.length}`))
+    for (const node of layer) {
+      col.append(paintNode(node, 'ghb-drawer-graph-node--down', true))
+    }
+    return col
+  })
+
   const svg = svgElement('svg', 'ghb-drawer-graph-edges')
   svg.setAttribute('aria-hidden', 'true')
-  const all = [...graph.upstream, ...graph.downstream]
-  const edgeBindings: Array<{ node: GraphNode; path: SVGElement; dot: SVGElement }> = []
+  const allEdges: EdgeLink[] = [
+    ...graph.upstream.map((node) => ({
+      sourceKey: node.key,
+      target: node,
+      tone: node.tone,
+      band: 'upstream' as const
+    })),
+    ...graph.downstream.map((node) => ({
+      sourceKey: graph.center.key,
+      target: node,
+      tone: node.tone,
+      band: 'downstream' as const
+    })),
+    ...extraEdges
+  ]
+  const edgeBindings: Array<{ link: EdgeLink; path: SVGElement; dot: SVGElement }> = []
 
-  for (const node of all) {
-    const path = svgElement('path', `ghb-drawer-graph-edge ghb-drawer-graph-edge--${node.tone}`)
-    path.setAttribute('data-edge', node.tone)
-    path.setAttribute('data-band', node.band)
-    path.dataset.edge = node.tone
-    path.dataset.band = node.band
-    if (node.kind !== 'cross' && node.number !== undefined) {
-      path.setAttribute('data-number', String(node.number))
-      path.dataset.number = String(node.number)
+  for (const link of allEdges) {
+    const path = svgElement('path', `ghb-drawer-graph-edge ghb-drawer-graph-edge--${link.tone}`)
+    path.setAttribute('data-edge', link.tone)
+    path.setAttribute('data-band', link.band)
+    path.dataset.edge = link.tone
+    path.dataset.band = link.band
+    if (link.target.kind !== 'cross' && link.target.number !== undefined) {
+      path.setAttribute('data-number', String(link.target.number))
+      path.dataset.number = String(link.target.number)
     }
-    if (node.ref) {
-      path.setAttribute('data-ref', node.ref)
-      path.dataset.ref = node.ref
+    if (link.target.ref) {
+      path.setAttribute('data-ref', link.target.ref)
+      path.dataset.ref = link.target.ref
     }
-    const dot = svgElement('circle', `ghb-drawer-graph-dot ghb-drawer-graph-dot--${node.tone}`)
+    const dot = svgElement('circle', `ghb-drawer-graph-dot ghb-drawer-graph-dot--${link.tone}`)
     dot.setAttribute('r', '2.4')
     svg.append(path, dot)
-    edgeBindings.push({ node, path, dot })
+    edgeBindings.push({ link, path, dot })
   }
 
   const layoutEdges = (): void => {
     if (body.hidden) return
     if (typeof stage.getBoundingClientRect !== 'function') return
     const stageRect = stage.getBoundingClientRect()
-    const centerRect = centerNode.getBoundingClientRect()
-    if (!stageRect || !centerRect || stageRect.width <= 0 || stageRect.height <= 0) return
+    if (!stageRect || stageRect.width <= 0 || stageRect.height <= 0) return
 
     const w = Math.ceil(stageRect.width)
     const h = Math.ceil(stageRect.height)
@@ -468,22 +635,25 @@ export function renderLocalGraph(host: HTMLElement, options: RenderLocalGraphOpt
     svg.setAttribute('width', String(w))
     svg.setAttribute('height', String(h))
 
-    const centerY = centerRect.top + centerRect.height / 2 - stageRect.top
-    const centerLeft = centerRect.left - stageRect.left
-    const centerRight = centerRect.right - stageRect.left
+    for (const { link, path, dot } of edgeBindings) {
+      const fromEl =
+        link.band === 'upstream'
+          ? anchorElements.get(link.sourceKey)
+          : anchorElements.get(link.sourceKey)
+      const toEl =
+        link.band === 'upstream'
+          ? anchorElements.get(graph.center.key)
+          : anchorElements.get(link.target.key)
+      if (!fromEl || !toEl) continue
+      if (typeof fromEl.getBoundingClientRect !== 'function' || typeof toEl.getBoundingClientRect !== 'function') continue
+      const fromRect = fromEl.getBoundingClientRect()
+      const toRect = toEl.getBoundingClientRect()
+      if ((fromRect.width <= 0 && fromRect.height <= 0) || (toRect.width <= 0 && toRect.height <= 0)) continue
 
-    for (const { node, path, dot } of edgeBindings) {
-      const nodeEl = nodeElements.get(node)
-      if (!nodeEl || typeof nodeEl.getBoundingClientRect !== 'function') continue
-      const rect = nodeEl.getBoundingClientRect()
-      if (rect.width <= 0 && rect.height <= 0) continue
-
-      const nodeY = rect.top + rect.height / 2 - stageRect.top
-      const isUp = node.band === 'upstream'
-      const x1 = isUp ? rect.right - stageRect.left + 1 : centerRight + 1
-      const y1 = isUp ? nodeY : centerY
-      const x2 = isUp ? centerLeft - 3 : rect.left - stageRect.left - 3
-      const y2 = isUp ? centerY : nodeY
+      const x1 = fromRect.right - stageRect.left + 1
+      const y1 = fromRect.top + fromRect.height / 2 - stageRect.top
+      const x2 = toRect.left - stageRect.left - 3
+      const y2 = toRect.top + toRect.height / 2 - stageRect.top
       const span = Math.max(14, Math.abs(x2 - x1) * 0.5)
       path.setAttribute(
         'd',
@@ -494,7 +664,7 @@ export function renderLocalGraph(host: HTMLElement, options: RenderLocalGraphOpt
     }
   }
 
-  stage.append(svg, upCol, centerCol, downCol)
+  stage.append(svg, upCol, centerCol, downCol, ...extraCols)
   body.append(stage)
   host.append(body)
 

@@ -368,6 +368,7 @@ export function createDetailDrawer(
     relations.hidden = false
     renderLocalGraph(relations, {
       graph,
+      model,
       collapsed: graphCollapsed,
       onNavigate: (kind, number) => navigateTo(kind, number),
       onOpenExternal: (url) => openExternal(url),

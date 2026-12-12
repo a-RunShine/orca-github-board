@@ -3612,10 +3612,9 @@ export const STYLES = `
   }
 
   .ghb-drawer-graph-body {
-    max-height: 168px;
+    max-height: 176px;
     min-height: 0;
     overflow: auto;
-    overflow-x: hidden;
     padding: 8px 10px;
     border: 1px solid var(--ghb-line-soft);
     border-radius: 8px;
@@ -3628,19 +3627,12 @@ export const STYLES = `
 
   .ghb-drawer-graph-stage {
     position: relative;
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-    column-gap: 28px;
+    display: flex;
     align-items: center;
+    gap: 28px;
+    min-width: 100%;
+    width: max-content;
     min-height: 44px;
-  }
-
-  .ghb-drawer-graph-stage[data-sides="up"] {
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
-
-  .ghb-drawer-graph-stage[data-sides="down"] {
-    grid-template-columns: auto minmax(0, 1fr);
   }
 
   .ghb-drawer-graph-stage[data-sides="up"] .ghb-drawer-graph-col--down,
@@ -3654,12 +3646,56 @@ export const STYLES = `
     display: flex;
     flex-direction: column;
     gap: 5px;
-    min-width: 0;
+    flex: 1 0 185px;
+    max-width: 300px;
+    min-width: 185px;
   }
 
   .ghb-drawer-graph-col--center {
+    flex: none;
+    min-width: 0;
+    max-width: none;
     align-items: center;
     justify-content: center;
+  }
+
+  .ghb-drawer-graph-node-wrap {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+    width: 100%;
+  }
+
+  .ghb-drawer-graph-node-wrap > .ghb-drawer-graph-node {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .ghb-drawer-graph-expand {
+    flex: none;
+    height: 22px;
+    padding: 0 6px;
+    border: 1px solid var(--ghb-accent-border);
+    border-radius: 999px;
+    background: var(--ghb-accent-bg);
+    color: var(--ghb-accent);
+    font: inherit;
+    font-size: 10px;
+    font-weight: 600;
+    line-height: 1;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+
+  .ghb-drawer-graph-expand:hover {
+    filter: brightness(1.08);
+  }
+
+  .ghb-drawer-graph-expand[data-expanded="true"] {
+    background: transparent;
+    color: var(--ghb-muted);
+    border-color: var(--ghb-line);
   }
 
   .ghb-drawer-graph-col-head {
