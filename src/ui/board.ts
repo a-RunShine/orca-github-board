@@ -1187,6 +1187,7 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
       current = result.model
       applyPinnedFocus(result.model)
       showModel(result.model)
+      drawer.refreshRelations()
     } else if (current) {
       // A failed refresh never drops what is already on screen; it only marks it stale.
       current = markStale(current, result.error)

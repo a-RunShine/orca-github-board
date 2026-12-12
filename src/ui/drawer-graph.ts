@@ -363,7 +363,18 @@ export function renderLocalGraph(host: HTMLElement, options: RenderLocalGraphOpt
   stageObservers.delete(host)
 
   let state = expandedByHost.get(host)
-  if (!state || state.centerKey !== graph.center.key) {
+  const sameCenter = state?.centerKey === graph.center.key
+  let prevScrollLeft = 0
+  let prevScrollTop = 0
+  if (sameCenter && typeof host.querySelector === 'function') {
+    const prevBody = host.querySelector('.ghb-drawer-graph-body') as HTMLElement | null
+    if (prevBody) {
+      prevScrollLeft = prevBody.scrollLeft ?? 0
+      prevScrollTop = prevBody.scrollTop ?? 0
+    }
+  }
+
+  if (!state || !sameCenter) {
     state = { centerKey: graph.center.key, expanded: new Set<string>() }
     expandedByHost.set(host, state)
   }
@@ -668,11 +679,15 @@ export function renderLocalGraph(host: HTMLElement, options: RenderLocalGraphOpt
   body.append(stage)
   host.append(body)
 
+  if (sameCenter && !collapsed) {
+    if (prevScrollLeft > 0) body.scrollLeft = prevScrollLeft
+    if (prevScrollTop > 0) body.scrollTop = prevScrollTop
+  }
+
   if (!collapsed) {
+    layoutEdges()
     if (typeof requestAnimationFrame === 'function') {
       requestAnimationFrame(() => layoutEdges())
-    } else {
-      layoutEdges()
     }
     if (typeof ResizeObserver === 'function') {
       const observer = new ResizeObserver(() => layoutEdges())

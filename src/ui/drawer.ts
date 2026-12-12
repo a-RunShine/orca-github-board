@@ -97,6 +97,8 @@ export type DetailDrawer = {
   getSnapshot: () => DrawerSnapshot
   /** `null` 表示关闭并清空历史；非空则恢复条目、返回/前进栈与 tab/收起状态。 */
   restoreSnapshot: (snapshot: DrawerSnapshot) => void
+  /** 看板模型就绪或更新后同步重绘当前打开抽屉的局部关系图（避免切回工作区时模型尚未就绪导致图消失）。 */
+  refreshRelations: () => void
 }
 
 type CurrentItem = { kind: 'issue' | 'pr'; number: number; title: string; url: string }
@@ -855,7 +857,10 @@ export function createDetailDrawer(
     },
     close,
     getSnapshot,
-    restoreSnapshot
+    restoreSnapshot,
+    refreshRelations: () => {
+      if (opened && current) paintRelations(current)
+    }
   }
 }
 
