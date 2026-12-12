@@ -6,6 +6,8 @@
 
 2026-12-11：v0.3.0 准备发布。新增基于 `.scratch/` 的本地 issue 查看模式（数据源切换、`/to-tickets` 与 `/wayfinder` 解析、按功能目录筛选、点击打开本地 `.md`、目录防抖监听刷新；PR #38、议题 #32–#37，决策见 [ADR-0007](../adr/0007-local-scratch-data-source.md)）。
 
+2026-12-11：spec #40 立项：Issue/PR **详情抽屉**与 PR 轻量评审（读的默认入口收进抽屉，写只开普通评论与 **PR 评审** 两个口子，决策见 [ADR-0008](../adr/0008-drawer-comments-review-scope.md)）。子 issue #41 先落地只读闭环：领域术语（**详情抽屉**、**PR 评审**、**行内评审评论**）、GitHub Issue 抽屉骨架（按需拉取正文/标签/评论、会话缓存 + 手动刷新、安全 Markdown 渲染、`Esc`/关闭按钮/遮罩关闭）。
+
 2026-12-08：v0.2.5 发布。显示名改为 `I wanna see the issues! (unofficial)`，补了非官方声明；安装包从 8.1 MB 压到约 1.3 MB。背景见 [issue #29](https://github.com/a-RunShine/orca-github-board/issues/29)。
 
 ## 项目与决定

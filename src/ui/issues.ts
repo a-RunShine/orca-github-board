@@ -45,6 +45,8 @@ export type IssueViewOptions = {
   onPinChange?: (number: number | null) => void
   /** Called by a row's 聚焦 button; the board switches to the focus layout. */
   onFocus?: (number: number) => void
+  /** Called by a row click/keyboard in GitHub mode; the board opens the 详情抽屉. */
+  onIssueOpen?: (issue: IssueNode) => void
   /** Called by a row's PR chip; the board switches to the PR view and focuses it. */
   onPrChip?: (number: number) => void
 }
@@ -352,7 +354,19 @@ function fillIssueRow(
     `${displayId} ${issue.title}，${ISSUE_WORK_STATE_LABELS[issue.workState]}`
   )
 
-  const open = (): void => openIssueTarget(issue, model.workspaceId)
+  const open = (): void => {
+    // Local issues live in the workspace: keep opening the file in the editor.
+    if (issue.localPath) {
+      openIssueTarget(issue, model.workspaceId)
+      return
+    }
+    // GitHub rows open the in-app 详情抽屉; without a drawer (tests), fall back out.
+    if (options.onIssueOpen) {
+      options.onIssueOpen(issue)
+      return
+    }
+    openIssueTarget(issue, model.workspaceId)
+  }
   row.addEventListener('click', open)
   row.addEventListener('keydown', (event) => {
     if (event.key !== 'Enter' && event.key !== ' ') return

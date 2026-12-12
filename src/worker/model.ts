@@ -33,6 +33,12 @@ export type IssueNode = {
   relatesTo: number[]
   closedByPrs: number[]
   crossRepoRefs: string[]
+  /**
+   * Cross-repo PRs (e.g. closing PRs from other repos), as `owner/repo#N`.
+   * The generic `crossRepoRefs` still carries them for backward compatibility;
+   * the drawer reads this list to pick `/pull/` vs `/issues/` URLs.
+   */
+  crossRepoPrRefs?: string[]
   updatedAt: string
 }
 

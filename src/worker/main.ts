@@ -17,6 +17,7 @@ import { resolveToken } from './auth.ts'
 import { buildModel } from './build.ts'
 import { cacheMode, cacheTtlMs, isFresh, readCache, writeCache } from './cache.ts'
 import { demoModel, isDemoVariant, type DemoVariant } from './demo.ts'
+import { fetchIssueDetail, fetchPrDetail, fetchPrFilesPage, fetchPrInlineComments, postIssueComment, submitPrReview, type IssueDetail, type PrDetail, type ReviewEvent } from './detail.ts'
 import { messageOf } from './errors.ts'
 import { fetchGitHubData } from './github.ts'
 import { createLocalWatcher } from './local-watcher.ts'
@@ -33,6 +34,18 @@ const POINTER_RELATIVE_PATH = join('.orca', 'board.ghboard')
 const POINTER_CONTENT = '{"orcaGithubBoard":1}\n'
 
 type OpenResult = { ok: true; path: string } | { ok: false; error: BoardError }
+
+/** Session-memory cache for on-demand details, keyed by repo + kind + number. */
+const issueDetailCache = new Map<string, IssueDetail>()
+const prDetailCache = new Map<string, PrDetail>()
+
+function issueDetailKey(owner: string, name: string, number: number): string {
+  return `${owner}/${name}#issue-${number}`
+}
+
+function prDetailKey(owner: string, name: string, number: number): string {
+  return `${owner}/${name}#pr-${number}`
+}
 
 export default function activate(orca: OrcaWorkerApi): void {
   const localWatcher = createLocalWatcher({
@@ -153,6 +166,227 @@ export default function activate(orca: OrcaWorkerApi): void {
         error: { code: 'unknown', message: `读取看板数据失败：${messageOf(error)}` }
       }
     }
+  })
+
+  orca.panels.handle('board.getIssueDetail', async (input, context) => {
+    const number = typeof input?.number === 'number' ? input.number : NaN
+    if (!Number.isInteger(number) || number <= 0) {
+      return {
+        ok: false,
+        error: { code: 'unknown', message: '无效的 issue 编号。' }
+      }
+    }
+
+    let repo = null as { owner: string; name: string; url: string } | null
+    const owner = input?.owner?.trim() || ''
+    const name = input?.name?.trim() || ''
+    if (owner && name) {
+      repo = { owner, name, url: `https://github.com/${owner}/${name}` }
+    } else {
+      const resolved = await resolveTargetRepo(orca)
+      if (!resolved.ok) return resolved
+      repo = resolved.repo
+    }
+
+    const key = issueDetailKey(repo.owner, repo.name, number)
+    if (input?.refresh !== true) {
+      const cached = issueDetailCache.get(key)
+      if (cached) return { ok: true, detail: cached }
+    }
+
+    const auth = await resolveToken(orca)
+    if (!auth.ok) return auth
+
+    const fetched = await fetchIssueDetail(
+      { repo, token: auth.token, number, signal: context?.signal },
+      {}
+    )
+    if (!fetched.ok) return fetched
+    issueDetailCache.set(key, fetched.detail)
+    return { ok: true, detail: fetched.detail }
+  })
+
+  orca.panels.handle('board.getPrDetail', async (input, context) => {
+    const number = typeof input?.number === 'number' ? input.number : NaN
+    if (!Number.isInteger(number) || number <= 0) {
+      return {
+        ok: false,
+        error: { code: 'unknown', message: '无效的 PR 编号。' }
+      }
+    }
+
+    let repo = null as { owner: string; name: string; url: string } | null
+    const owner = input?.owner?.trim() || ''
+    const name = input?.name?.trim() || ''
+    if (owner && name) {
+      repo = { owner, name, url: `https://github.com/${owner}/${name}` }
+    } else {
+      const resolved = await resolveTargetRepo(orca)
+      if (!resolved.ok) return resolved
+      repo = resolved.repo
+    }
+
+    const key = prDetailKey(repo.owner, repo.name, number)
+    if (input?.refresh !== true) {
+      const cached = prDetailCache.get(key)
+      if (cached) return { ok: true, detail: cached }
+    }
+
+    const auth = await resolveToken(orca)
+    if (!auth.ok) return auth
+
+    const fetched = await fetchPrDetail(
+      { repo, token: auth.token, number, signal: context?.signal },
+      {}
+    )
+    if (!fetched.ok) return fetched
+    // Changed files and inline review comments are best-effort: a REST failure
+    // still leaves the GraphQL body, branches and timeline readable.
+    const [filesResult, inlineResult] = await Promise.all([
+      fetchPrFilesPage({ repo, token: auth.token, number, page: 1 }, {}),
+      fetchPrInlineComments({ repo, token: auth.token, number }, {})
+    ])
+    const detail: PrDetail = {
+      ...fetched.detail,
+      files: filesResult.ok ? filesResult.page.files : [],
+      filesPage: 1,
+      filesHasMore: filesResult.ok ? filesResult.page.hasMore : false,
+      inlineComments: inlineResult.ok ? inlineResult.comments : []
+    }
+    prDetailCache.set(key, detail)
+    return { ok: true, detail }
+  })
+
+  orca.panels.handle('board.getPrFiles', async (input, context) => {
+    const number = typeof input?.number === 'number' ? input.number : NaN
+    if (!Number.isInteger(number) || number <= 0) {
+      return {
+        ok: false,
+        error: { code: 'unknown', message: '无效的 PR 编号。' }
+      }
+    }
+    const page =
+      typeof input?.page === 'number' && Number.isInteger(input.page) && input.page >= 1
+        ? input.page
+        : 1
+
+    let repo = null as { owner: string; name: string; url: string } | null
+    const owner = input?.owner?.trim() || ''
+    const name = input?.name?.trim() || ''
+    if (owner && name) {
+      repo = { owner, name, url: `https://github.com/${owner}/${name}` }
+    } else {
+      const resolved = await resolveTargetRepo(orca)
+      if (!resolved.ok) return resolved
+      repo = resolved.repo
+    }
+
+    const auth = await resolveToken(orca)
+    if (!auth.ok) return auth
+
+    const fetched = await fetchPrFilesPage(
+      { repo, token: auth.token, number, page, signal: context?.signal },
+      {}
+    )
+    if (!fetched.ok) return fetched
+    return {
+      ok: true,
+      files: fetched.page.files,
+      page: fetched.page.page,
+      hasMore: fetched.page.hasMore
+    }
+  })
+
+  /** Resolves the mutation target: explicit owner/name win, else the current workspace repo. */
+  async function resolveMutationRepo(
+    input: { owner?: unknown; name?: unknown }
+  ): Promise<{ ok: true; repo: { owner: string; name: string; url: string } } | { ok: false; error: BoardError }> {
+    const owner = typeof input?.owner === 'string' ? input.owner.trim() : ''
+    const name = typeof input?.name === 'string' ? input.name.trim() : ''
+    if (owner && name) {
+      return { ok: true, repo: { owner, name, url: `https://github.com/${owner}/${name}` } }
+    }
+    return await resolveTargetRepo(orca)
+  }
+
+  orca.panels.handle('board.addComment', async (input, context) => {
+    const number = typeof input?.number === 'number' ? input.number : NaN
+    if (!Number.isInteger(number) || number <= 0) {
+      return {
+        ok: false,
+        error: { code: 'unknown', message: '无效的 issue/PR 编号。' }
+      }
+    }
+    const kind = input?.kind === 'pr' ? 'pr' : 'issue'
+    const body = typeof input?.body === 'string' ? input.body : ''
+    if (!body.trim()) {
+      return {
+        ok: false,
+        error: { code: 'unknown', message: '先写点内容再发送。' }
+      }
+    }
+
+    const resolved = await resolveMutationRepo(input ?? {})
+    if (!resolved.ok) return resolved
+
+    const auth = await resolveToken(orca)
+    if (!auth.ok) return auth
+
+    const posted = await postIssueComment(
+      { repo: resolved.repo, token: auth.token, number, body, signal: context?.signal },
+      {}
+    )
+    if (!posted.ok) return posted
+    // Drop the cached detail so the drawer's next load refetches the fresh timeline.
+    if (kind === 'pr') {
+      prDetailCache.delete(prDetailKey(resolved.repo.owner, resolved.repo.name, number))
+    } else {
+      issueDetailCache.delete(issueDetailKey(resolved.repo.owner, resolved.repo.name, number))
+    }
+    return { ok: true, comment: posted.comment }
+  })
+
+  orca.panels.handle('board.submitPrReview', async (input, context) => {
+    const number = typeof input?.number === 'number' ? input.number : NaN
+    if (!Number.isInteger(number) || number <= 0) {
+      return {
+        ok: false,
+        error: { code: 'unknown', message: '无效的 PR 编号。' }
+      }
+    }
+    const event: ReviewEvent | null =
+      input?.event === 'APPROVE' ||
+      input?.event === 'REQUEST_CHANGES' ||
+      input?.event === 'COMMENT'
+        ? input.event
+        : null
+    if (!event) {
+      return {
+        ok: false,
+        error: { code: 'unknown', message: '无效的评审结论。' }
+      }
+    }
+    const body = typeof input?.body === 'string' ? input.body : ''
+    if (event !== 'APPROVE' && !body.trim()) {
+      return {
+        ok: false,
+        error: { code: 'unknown', message: '请先写评审总评：要求修改与留言需要附带说明。' }
+      }
+    }
+
+    const resolved = await resolveMutationRepo(input ?? {})
+    if (!resolved.ok) return resolved
+
+    const auth = await resolveToken(orca)
+    if (!auth.ok) return auth
+
+    const submitted = await submitPrReview(
+      { repo: resolved.repo, token: auth.token, number, event, body, signal: context?.signal },
+      {}
+    )
+    if (!submitted.ok) return submitted
+    prDetailCache.delete(prDetailKey(resolved.repo.owner, resolved.repo.name, number))
+    return { ok: true, review: submitted.review }
   })
 
   orca.panels.handle('board.setDemo', async (input) => {

@@ -2857,6 +2857,833 @@ export const STYLES = `
     font-size: 9px;
   }
 
+  /* --- Issue 详情抽屉 (read-only skeleton) --- */
+
+  .ghb-drawer-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 60;
+    background: rgba(15, 23, 32, 0.32);
+  }
+
+  .ghb-drawer-backdrop[hidden] {
+    display: none;
+  }
+
+  .ghb-drawer {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    display: flex;
+    flex-direction: column;
+    width: min(560px, 92%);
+    border-left: 1px solid var(--ghb-line);
+    background: var(--ghb-surface);
+    box-shadow: -8px 0 28px var(--ghb-shadow);
+  }
+
+  .ghb-drawer[hidden] {
+    display: none;
+  }
+
+  .ghb-drawer-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: 12px 14px;
+    border-bottom: 1px solid var(--ghb-line-soft);
+  }
+
+  .ghb-drawer-title {
+    flex: 1 1 100%;
+    margin: 0;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    font-size: 14px;
+    font-weight: 600;
+    color: ${FOREGROUND};
+  }
+
+  .ghb-drawer-meta {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .ghb-drawer-labels {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 3px 10px;
+  }
+
+  .ghb-drawer-no-labels {
+    font-size: 11px;
+    color: var(--ghb-muted);
+  }
+
+  .ghb-drawer-actions {
+    display: flex;
+    gap: 6px;
+    margin-left: auto;
+  }
+
+  .ghb-drawer-refresh,
+  .ghb-drawer-open,
+  .ghb-drawer-close {
+    padding: 3px 10px;
+    border: 1px solid var(--ghb-line);
+    border-radius: 6px;
+    background: rgba(127, 127, 127, 0.08);
+    color: ${FOREGROUND};
+    font: inherit;
+    font-size: 11px;
+    cursor: pointer;
+  }
+
+  .ghb-drawer-refresh:hover:not(:disabled),
+  .ghb-drawer-open:hover,
+  .ghb-drawer-close:hover {
+    background: rgba(127, 127, 127, 0.16);
+  }
+
+  .ghb-drawer-refresh:disabled {
+    cursor: default;
+    opacity: 0.6;
+  }
+
+  .ghb-drawer-body {
+    flex: 1;
+    min-height: 0;
+    min-width: 0;
+    overflow: auto;
+    overflow-x: hidden;
+    padding: 14px 16px 24px;
+  }
+
+  .ghb-drawer-state {
+    margin: 0 0 10px;
+    font-size: 11px;
+    color: var(--ghb-muted);
+  }
+
+  .ghb-drawer-section {
+    margin-bottom: 16px;
+  }
+
+  .ghb-drawer-section-title {
+    margin: 0 0 8px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--ghb-muted);
+  }
+
+  .ghb-drawer-loading,
+  .ghb-drawer-empty {
+    margin: 0;
+    font-size: 12px;
+    color: var(--ghb-muted);
+  }
+
+  .ghb-drawer-error {
+    margin: 0 0 6px;
+    padding: 8px 10px;
+    border: 1px solid var(--ghb-error-border);
+    border-radius: 8px;
+    background: var(--ghb-error-bg);
+    color: var(--ghb-error);
+    font-size: 12px;
+  }
+
+  .ghb-drawer-hint {
+    margin: 0;
+    font-size: 11px;
+    color: var(--ghb-muted);
+  }
+
+  .ghb-drawer-comment {
+    margin-bottom: 10px;
+    padding: 8px 10px;
+    border: 1px solid var(--ghb-line-soft);
+    border-radius: 8px;
+  }
+
+  .ghb-drawer-comment-head {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    margin-bottom: 6px;
+  }
+
+  .ghb-drawer-comment-author {
+    font-size: 12px;
+    font-weight: 600;
+  }
+
+  .ghb-drawer-comment-time {
+    font-size: 10px;
+    color: var(--ghb-muted);
+  }
+
+  /* --- PR 详情抽屉 Variant B 双栏分屏工作台 --- */
+
+  /* The panel surface is a narrow sidebar: the drawer covers it edge to edge. */
+  .ghb-drawer[data-surface="panel"] {
+    width: 100%;
+    border-left: 0;
+  }
+
+  /* Wide editor surfaces get the two-column workbench with room for diffs. */
+  .ghb-drawer[data-layout="wide"] {
+    width: min(880px, 96%);
+  }
+
+  .ghb-drawer-branch {
+    flex: 1 1 100%;
+    margin: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 11px;
+    color: var(--ghb-accent-2);
+  }
+
+  .ghb-drawer-badges {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: center;
+  }
+
+  .ghb-drawer-badges[hidden] {
+    display: none;
+  }
+
+  .ghb-drawer-pr-state,
+  .ghb-drawer-review {
+    padding: 0 7px;
+    border: 1px solid var(--ghb-line);
+    border-radius: 999px;
+    font-size: 10.5px;
+    white-space: nowrap;
+  }
+
+  .ghb-drawer-pr-state[data-value="open"] {
+    color: var(--ghb-ok-strong);
+    border-color: var(--ghb-ok-border);
+  }
+
+  .ghb-drawer-pr-state[data-value="merged"] {
+    color: var(--ghb-stack);
+    border-color: var(--ghb-stack-border);
+  }
+
+  .ghb-drawer-pr-state[data-value="closed"] {
+    color: var(--ghb-danger);
+    border-color: var(--ghb-danger-border);
+  }
+
+  .ghb-drawer-review[data-value="approved"] {
+    color: var(--ghb-ok-strong);
+    border-color: var(--ghb-ok-border);
+  }
+
+  .ghb-drawer-review[data-value="pending"] {
+    color: var(--ghb-warn);
+    border-color: var(--ghb-warn-border);
+  }
+
+  .ghb-drawer-review[data-value="changes_requested"] {
+    color: var(--ghb-danger);
+    border-color: var(--ghb-danger-border);
+  }
+
+  .ghb-drawer-review[data-value="none"] {
+    color: var(--ghb-muted);
+    opacity: 0.85;
+  }
+
+  .ghb-drawer-meta-line {
+    margin: 0 0 8px;
+    font-size: 11.5px;
+    color: var(--ghb-muted);
+  }
+
+  .ghb-drawer-tabs {
+    display: none;
+    gap: 4px;
+    padding: 8px 14px 0;
+  }
+
+  .ghb-drawer[data-layout="narrow"] .ghb-drawer-tabs {
+    display: flex;
+  }
+
+  .ghb-drawer-tab {
+    padding: 3px 12px;
+    border: 1px solid var(--ghb-line);
+    border-radius: 6px;
+    background: transparent;
+    color: var(--ghb-muted);
+    font: inherit;
+    font-size: 11px;
+    cursor: pointer;
+  }
+
+  .ghb-drawer-tab[aria-selected="true"] {
+    background: var(--ghb-accent-bg);
+    border-color: var(--ghb-accent-border);
+    color: var(--ghb-accent);
+    font-weight: 600;
+  }
+
+  .ghb-drawer-tab[hidden] {
+    display: none;
+  }
+
+  .ghb-drawer-workbench {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .ghb-drawer[data-layout="wide"] .ghb-drawer-workbench {
+    display: grid;
+    grid-template-columns: minmax(0, 1.35fr) minmax(0, 0.9fr);
+    gap: 16px;
+    align-items: start;
+  }
+
+  .ghb-drawer-main,
+  .ghb-drawer-side {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  /* The right column stays within reach while a long body or diff scrolls. */
+  .ghb-drawer[data-layout="wide"] .ghb-drawer-side {
+    position: sticky;
+    top: 0;
+    max-height: calc(100vh - 120px);
+    overflow: auto;
+    overflow-x: hidden;
+  }
+
+  /* Narrow panels read one column at a time; the tabs choose which one. */
+  .ghb-drawer[data-layout="narrow"] .ghb-drawer-body[data-tab="body"] .ghb-drawer-side,
+  .ghb-drawer[data-layout="narrow"] .ghb-drawer-body[data-tab="discussion"] .ghb-drawer-main {
+    display: none;
+  }
+
+  .ghb-drawer[data-layout="narrow"] .ghb-drawer-body[data-tab="files"] .ghb-drawer-side,
+  .ghb-drawer[data-layout="narrow"]
+    .ghb-drawer-body[data-tab="files"]
+    .ghb-drawer-main
+    .ghb-drawer-section:not(.ghb-drawer-files) {
+    display: none;
+  }
+
+  .ghb-drawer[data-layout="narrow"] .ghb-drawer-workbench {
+    display: block;
+  }
+
+  .ghb-drawer-review-state {
+    flex: none;
+    padding: 0 6px;
+    border: 1px solid var(--ghb-line);
+    border-radius: 999px;
+    font-size: 10px;
+    color: var(--ghb-muted);
+    white-space: nowrap;
+  }
+
+  /* --- 抽屉评论与 PR 评审写操作 --- */
+
+  .ghb-comment-input,
+  .ghb-review-body {
+    width: 100%;
+    min-height: 64px;
+    padding: 8px 10px;
+    border: 1px solid var(--ghb-line);
+    border-radius: 8px;
+    background: var(--ghb-surface);
+    color: ${FOREGROUND};
+    font: inherit;
+    font-size: 12px;
+    resize: vertical;
+  }
+
+  .ghb-comment-input:focus,
+  .ghb-review-body:focus {
+    outline: 2px solid var(--ghb-ring);
+    outline-offset: 0;
+    border-color: var(--ghb-accent-border);
+  }
+
+  .ghb-comment-actions {
+    display: flex;
+    justify-content: flex-end;
+    margin-top: 8px;
+  }
+
+  .ghb-comment-submit,
+  .ghb-review-submit {
+    padding: 4px 14px;
+    border: 1px solid var(--ghb-accent-border);
+    border-radius: 6px;
+    background: var(--ghb-accent-bg);
+    color: var(--ghb-accent);
+    font: inherit;
+    font-size: 12px;
+    cursor: pointer;
+  }
+
+  .ghb-comment-submit:hover:not(:disabled),
+  .ghb-review-submit:hover:not(:disabled) {
+    background: var(--ghb-accent-bg-hover);
+  }
+
+  .ghb-comment-submit:disabled,
+  .ghb-review-submit:disabled {
+    cursor: default;
+    opacity: 0.6;
+  }
+
+  .ghb-review-form {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .ghb-review-options {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 14px;
+  }
+
+  .ghb-review-choice {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 12px;
+    cursor: pointer;
+  }
+
+  .ghb-review-choice-disabled {
+    color: var(--ghb-muted);
+    cursor: not-allowed;
+  }
+
+  .ghb-review-blocked {
+    margin: 0;
+    padding: 6px 8px;
+    border: 1px solid var(--ghb-warn-border);
+    border-radius: 8px;
+    background: var(--ghb-warn-bg-soft);
+    color: var(--ghb-warn);
+    font-size: 11px;
+  }
+
+  .ghb-mutation-error {
+    margin-top: 8px;
+    padding: 8px 10px;
+    border: 1px solid var(--ghb-error-border);
+    border-radius: 8px;
+    background: var(--ghb-error-bg);
+  }
+
+  .ghb-mutation-error[hidden] {
+    display: none;
+  }
+
+  .ghb-mutation-error-text {
+    margin: 0 0 6px;
+    color: var(--ghb-error);
+    font-size: 12px;
+  }
+
+  .ghb-mutation-error-hint {
+    margin: 0 0 8px;
+    color: var(--ghb-muted);
+    font-size: 11px;
+  }
+
+  .ghb-mutation-open {
+    padding: 3px 10px;
+    border: 1px solid var(--ghb-line);
+    border-radius: 6px;
+    background: rgba(127, 127, 127, 0.08);
+    color: ${FOREGROUND};
+    font: inherit;
+    font-size: 11px;
+    cursor: pointer;
+  }
+
+  .ghb-mutation-open:hover {
+    background: rgba(127, 127, 127, 0.16);
+  }
+
+  /* --- 抽屉 Markdown --- */
+
+  .ghb-drawer-md .ghb-md-heading {
+    margin: 10px 0 6px;
+    font-weight: 600;
+    color: ${FOREGROUND};
+  }
+
+  .ghb-drawer-md h1.ghb-md-heading { font-size: 15px; }
+  .ghb-drawer-md h2.ghb-md-heading { font-size: 14px; }
+  .ghb-drawer-md h3.ghb-md-heading,
+  .ghb-drawer-md h4.ghb-md-heading,
+  .ghb-drawer-md h5.ghb-md-heading,
+  .ghb-drawer-md h6.ghb-md-heading { font-size: 13px; }
+
+  .ghb-drawer-md .ghb-md-text {
+    margin: 0 0 8px;
+    font-size: 12.5px;
+    line-height: 1.6;
+    word-break: break-word;
+  }
+
+  .ghb-drawer-md .ghb-md-empty {
+    margin: 0;
+    font-size: 12px;
+    color: var(--ghb-muted);
+  }
+
+  .ghb-drawer-md .ghb-md-list {
+    margin: 0 0 8px;
+    padding-left: 20px;
+    font-size: 12.5px;
+    line-height: 1.6;
+  }
+
+  .ghb-drawer-md .ghb-md-item {
+    margin: 2px 0;
+  }
+
+  .ghb-drawer-md .ghb-md-checkbox {
+    margin-right: 6px;
+    accent-color: var(--ghb-ok-strong);
+  }
+
+  .ghb-drawer-md .ghb-md-code {
+    margin: 0 0 8px;
+    padding: 8px 10px;
+    overflow: auto;
+    border: 1px solid var(--ghb-line-soft);
+    border-radius: 6px;
+    background: rgba(127, 127, 127, 0.08);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 11px;
+    line-height: 1.5;
+    white-space: pre;
+  }
+
+  .ghb-drawer-md .ghb-md-inline-code {
+    padding: 1px 4px;
+    border-radius: 4px;
+    background: rgba(127, 127, 127, 0.14);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 11px;
+  }
+
+  .ghb-drawer-md .ghb-md-link {
+    color: var(--ghb-accent-3);
+    text-decoration: underline;
+    word-break: break-all;
+  }
+
+  /* --- 抽屉顶部关联关系条与跳转历史 --- */
+
+  .ghb-drawer-relations {
+    flex: 1 1 100%;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+    padding-top: 4px;
+  }
+
+  .ghb-drawer-relations[hidden] {
+    display: none;
+  }
+
+  .ghb-drawer-rel-chip {
+    max-width: 100%;
+  }
+
+  .ghb-drawer-rel-external {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    max-width: 100%;
+    height: 16px;
+    padding: 0 5px;
+    overflow: hidden;
+    border: 1px dashed var(--ghb-line);
+    border-radius: 4px;
+    background: transparent;
+    color: var(--ghb-muted);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 9.5px;
+    line-height: 1;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    cursor: pointer;
+  }
+
+  .ghb-drawer-rel-external:hover {
+    text-decoration: underline;
+  }
+
+  .ghb-drawer-rel-more {
+    flex: none;
+    height: 16px;
+    padding: 0 6px;
+    border: 1px solid var(--ghb-line);
+    border-radius: 4px;
+    background: rgba(127, 127, 127, 0.08);
+    color: var(--ghb-muted);
+    font: inherit;
+    font-size: 9.5px;
+    line-height: 1;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+
+  .ghb-drawer-rel-more:hover {
+    background: rgba(127, 127, 127, 0.16);
+  }
+
+  .ghb-drawer-back,
+  .ghb-drawer-forward {
+    padding: 3px 10px;
+    border: 1px solid var(--ghb-line);
+    border-radius: 6px;
+    background: rgba(127, 127, 127, 0.08);
+    color: ${FOREGROUND};
+    font: inherit;
+    font-size: 11px;
+    cursor: pointer;
+  }
+
+  .ghb-drawer-back:hover:not(:disabled),
+  .ghb-drawer-forward:hover:not(:disabled) {
+    background: rgba(127, 127, 127, 0.16);
+  }
+
+  .ghb-drawer-back:disabled,
+  .ghb-drawer-forward:disabled {
+    cursor: default;
+    opacity: 0.45;
+  }
+
+  /* --- PR 改动文件与 Diff (#44) --- */
+
+  .ghb-files-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .ghb-file {
+    border: 1px solid var(--ghb-line-soft);
+    border-radius: 8px;
+    overflow: hidden;
+  }
+
+  .ghb-file-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    padding: 7px 10px;
+    background: rgba(127, 127, 127, 0.06);
+    border-bottom: 1px solid var(--ghb-line-soft);
+  }
+
+  .ghb-file-name {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 11px;
+    font-weight: 600;
+  }
+
+  .ghb-file-status {
+    flex: none;
+    padding: 0 6px;
+    border: 1px solid var(--ghb-line);
+    border-radius: 999px;
+    font-size: 10px;
+    color: var(--ghb-muted);
+    white-space: nowrap;
+  }
+
+  .ghb-file-status[data-status="added"] {
+    color: var(--ghb-ok-strong);
+    border-color: var(--ghb-ok-border);
+  }
+
+  .ghb-file-status[data-status="removed"] {
+    color: var(--ghb-danger);
+    border-color: var(--ghb-danger-border);
+  }
+
+  .ghb-file-status[data-status="renamed"] {
+    color: var(--ghb-accent);
+    border-color: var(--ghb-accent-border);
+  }
+
+  .ghb-file-stats {
+    flex: none;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 10.5px;
+    color: var(--ghb-muted);
+    white-space: nowrap;
+  }
+
+  .ghb-file-hint {
+    flex: 1 1 100%;
+    font-size: 10.5px;
+    color: var(--ghb-muted);
+  }
+
+  .ghb-file-toggle,
+  .ghb-file-external,
+  .ghb-files-more,
+  .ghb-inline-open {
+    flex: none;
+    padding: 2px 9px;
+    border: 1px solid var(--ghb-line);
+    border-radius: 6px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-size: 11px;
+    cursor: pointer;
+  }
+
+  .ghb-file-toggle:hover,
+  .ghb-file-external:hover,
+  .ghb-files-more:hover,
+  .ghb-inline-open:hover {
+    background: rgba(127, 127, 127, 0.12);
+  }
+
+  .ghb-file-toggle:disabled,
+  .ghb-files-more:disabled {
+    cursor: default;
+    opacity: 0.6;
+  }
+
+  .ghb-file[data-collapsed="true"] .ghb-file-diff {
+    display: none;
+  }
+
+  .ghb-file-diff {
+    overflow-x: auto;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 11px;
+    line-height: 1.55;
+  }
+
+  .ghb-diff-line {
+    display: flex;
+    min-width: max-content;
+  }
+
+  .ghb-diff-hunk {
+    padding: 2px 10px;
+    background: rgba(60, 107, 147, 0.1);
+    color: var(--ghb-accent-2);
+  }
+
+  .ghb-diff-noeol {
+    padding: 2px 10px;
+    color: var(--ghb-muted);
+    font-style: italic;
+  }
+
+  .ghb-diff-no {
+    flex: none;
+    width: 36px;
+    padding: 0 8px 0 0;
+    text-align: right;
+    color: var(--ghb-faint);
+    user-select: none;
+  }
+
+  .ghb-diff-text {
+    flex: 1;
+    padding-right: 10px;
+    white-space: pre;
+  }
+
+  .ghb-diff-add {
+    background: var(--ghb-ok-bg);
+  }
+
+  .ghb-diff-add .ghb-diff-text {
+    color: var(--ghb-ok-strong);
+  }
+
+  .ghb-diff-del {
+    background: var(--ghb-error-bg);
+  }
+
+  .ghb-diff-del .ghb-diff-text {
+    color: var(--ghb-danger);
+  }
+
+  .ghb-file-comments {
+    padding: 8px 10px 4px;
+    border-top: 1px dashed var(--ghb-line);
+  }
+
+  .ghb-file-comments-title {
+    margin: 0 0 8px;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--ghb-muted);
+  }
+
+  .ghb-inline-comment {
+    margin-bottom: 8px;
+    padding: 7px 9px;
+    border: 1px solid var(--ghb-line-soft);
+    border-left: 3px solid var(--ghb-accent);
+    border-radius: 6px;
+  }
+
+  .ghb-inline-comment-head {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    flex-wrap: wrap;
+    margin-bottom: 5px;
+  }
+
+  .ghb-inline-badge {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 10px;
+    font-weight: 600;
+    color: var(--ghb-accent);
+  }
+
+  .ghb-files-more-wrap {
+    margin-top: 10px;
+  }
+
+  .ghb-files-more-wrap:empty {
+    display: none;
+  }
+
 `
 
 /** Paints the frame background/foreground and installs the inline stylesheet. */

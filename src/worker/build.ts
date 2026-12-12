@@ -182,7 +182,10 @@ function toStandardIssue(
     else cross(duplicateOf)
   }
   const relatesTo = sameNumbers(issue.relatesTo?.nodes)
-  const closedByPrs = sameNumbers(issue.closedByPullRequestsReferences?.nodes)
+  // Cross-repo closing PRs keep their kind via `crossRepoPrRefs` so the drawer
+  // can link `/pull/N`; `crossRepoRefs` still carries them for compatibility.
+  const crossRepoPrRefs: string[] = []
+  const closedByPrs = sameNumbers(issue.closedByPullRequestsReferences?.nodes, crossRepoPrRefs)
   const progress = subIssueProgress(issue, subIssueIndex)
 
   return {
@@ -208,6 +211,7 @@ function toStandardIssue(
     relatesTo,
     closedByPrs,
     crossRepoRefs,
+    ...(crossRepoPrRefs.length > 0 ? { crossRepoPrRefs } : {}),
     updatedAt: issue.updatedAt
   }
 }
