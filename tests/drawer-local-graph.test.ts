@@ -585,3 +585,61 @@ test('PR graph lists closed issues and same-issue PRs as hard downstream edges',
   // PR header keeps branch direction in the fixed top zone.
   assert.ok(backdrop.findByClass('ghb-drawer-branch')[0].textContent.includes('feature-21'))
 })
+
+test('a node in both bands renders once with upstream priority', () => {
+  const model = graphModel()
+  const seven = model.issues.find((entry) => entry.number === 7)
+  assert.ok(seven)
+  // #10 已在上游（blockedBy），再放进下游 blocking；#6 既是父又是 blockedBy（上游内部重复）。
+  seven!.blocking = [...seven!.blocking, 10]
+  seven!.blockedBy = [...seven!.blockedBy, 6]
+  const graph = buildLocalGraph({ kind: 'issue', number: 7 }, model)
+  const keys = [...graph.upstream, ...graph.downstream].map((node) => node.key)
+  assert.equal(keys.length, new Set(keys).size)
+  assert.ok(graph.upstream.some((node) => node.key === 'issue-10'))
+  assert.ok(!graph.downstream.some((node) => node.key === 'issue-10'))
+  assert.equal(
+    graph.upstream.filter((node) => node.key === 'issue-6').length,
+    1
+  )
+  assert.equal(graph.total, graph.upstream.length + graph.downstream.length)
+})
+
+test('reopening the drawer re-attaches the ResizeObserver disconnected by close', async () => {
+  installUiEnv()
+  const holder = globalThis as Record<string, unknown>
+  const prevObserver = holder.ResizeObserver
+  let observes = 0
+  let disconnects = 0
+  class FakeResizeObserver {
+    constructor(_callback: unknown) {}
+    observe(): void {
+      observes += 1
+    }
+    unobserve(): void {}
+    disconnect(): void {
+      disconnects += 1
+    }
+  }
+  holder.ResizeObserver = FakeResizeObserver
+  try {
+    const { drawer } = drawerWithModel(graphModel(), [])
+    drawer.openIssue({ number: 7, title: 'Root issue', url: 'https://github.com/acme/demo/issues/7' })
+    await flush()
+    await flush()
+    assert.ok(drawer.isOpen())
+    assert.ok(observes >= 1, `expected observe after open, got ${observes}`)
+    drawer.close()
+    assert.equal(drawer.isOpen(), false)
+    assert.equal(disconnects, 1)
+    const afterClose = observes
+    drawer.openIssue({ number: 7, title: 'Root issue', url: 'https://github.com/acme/demo/issues/7' })
+    await flush()
+    await flush()
+    assert.ok(drawer.isOpen())
+    assert.ok(observes > afterClose, 'expected re-observe after reopen')
+  } finally {
+    if (prevObserver === undefined) delete holder.ResizeObserver
+    else holder.ResizeObserver = prevObserver
+  }
+})

@@ -35,6 +35,13 @@ function splitRefKind(reference: string): { ref: string; kind: 'issue' | 'pr' | 
   return { ref: reference, kind: null }
 }
 
+/**
+ * Infer the cross-repo kind for URL building. Repos rarely carry a `:pr`/`:issue`
+ * suffix (worker `build.ts` never appends one), so without a suffix the kind
+ * comes from `prRefs` membership when the caller passes it; otherwise it
+ * defaults to `issue`. Callers with a PR ref list should pass it; PR-side
+ * callers without one keep the `issue` default.
+ */
 function crossKindOf(ref: string, prRefs?: readonly string[]): 'issue' | 'pr' {
   const suffixed = splitRefKind(ref).kind
   if (suffixed) return suffixed
@@ -240,6 +247,7 @@ export function buildLocalGraph(item: GraphItem, model: BoardModel | null): Loca
         key: `cross-${ref}`,
         kind: 'cross',
         ref,
+        // PR 模型没有 crossRepoPrRefs 列表，跨仓 ref 默认按 issue 拼 URL（见 crossKindOf 注释）。
         crossKind: crossKindOf(raw),
         prefix: '跨仓',
         title: ref,
@@ -249,7 +257,27 @@ export function buildLocalGraph(item: GraphItem, model: BoardModel | null): Loca
     }
   }
 
-  return { upstream, center, downstream, total: upstream.length + downstream.length }
+  // 同一编号可能同时出现在上下游两带（如 parent 又被 blockedBy，或 duplicateOf 又在 relatesTo）：
+  // 按 key 去重，上游优先，保证同一张图里一个节点只渲染一次。
+  const seenUp = new Set<string>()
+  const dedupedUpstream = upstream.filter((node) => {
+    if (seenUp.has(node.key)) return false
+    seenUp.add(node.key)
+    return true
+  })
+  const seenAll = new Set<string>(seenUp)
+  const dedupedDownstream = downstream.filter((node) => {
+    if (seenAll.has(node.key)) return false
+    seenAll.add(node.key)
+    return true
+  })
+
+  return {
+    upstream: dedupedUpstream,
+    center,
+    downstream: dedupedDownstream,
+    total: dedupedUpstream.length + dedupedDownstream.length
+  }
 }
 
 export type RenderLocalGraphOptions = {

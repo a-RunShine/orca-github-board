@@ -1,7 +1,7 @@
 import { element } from './dom.ts'
 import type { BoardModel } from '../worker/model.ts'
 import type { DrawerSnapshot } from './workspace-session.ts'
-import { buildLocalGraph, renderLocalGraph } from './drawer-graph.ts'
+import { buildLocalGraph, graphReferenceUrl, renderLocalGraph } from './drawer-graph.ts'
 import {
   createCommentBox,
   createReviewPanel,
@@ -101,33 +101,13 @@ export type DetailDrawer = {
 
 type CurrentItem = { kind: 'issue' | 'pr'; number: number; title: string; url: string }
 
-/** Header relations bar showed this many chips before #51; kept for compatibility. */
+/** Header relations bar showed this many chips before #51; kept for compatibility.
+ * @deprecated 关系区已改为全量渲染 + 图区滚动，不再截断；仅保留常量兼容旧引用。
+ */
 export const MAX_VISIBLE_RELATIONS = 7
 
-type InRepoRelation = { kind: 'issue' | 'pr'; number: number; prefix: string; tone: 'in' | 'out' | 'soft' }
-
-/** Cross-repo chip with its kind so the URL can pick `/issues/` vs `/pull/`. */
-export type CrossRepoRef = { ref: string; kind: 'issue' | 'pr' }
-
-/** Strip a trailing `:pr` / `:issue` kind suffix, keeping the displayed `owner/repo#N` clean. */
-function splitRefKind(reference: string): { ref: string; kind: 'issue' | 'pr' | null } {
-  if (reference.endsWith(':pr')) return { ref: reference.slice(0, -':pr'.length), kind: 'pr' }
-  if (reference.endsWith(':issue')) return { ref: reference.slice(0, -':issue'.length), kind: 'issue' }
-  return { ref: reference, kind: null }
-}
-
-/** `owner/repo#N` → that repo's issue or PR URL. A malformed ref does nothing. */
-export function referenceUrl(reference: string, kind: 'issue' | 'pr' = 'issue'): string | null {
-  const clean = splitRefKind(reference).ref
-  const hash = clean.lastIndexOf('#')
-  if (hash <= 0) return null
-  const repo = clean.slice(0, hash)
-  const number = clean.slice(hash + 1)
-  if (!/^\d+$/.test(number)) return null
-  return kind === 'pr'
-    ? `https://github.com/${repo}/pull/${number}`
-    : `https://github.com/${repo}/issues/${number}`
-}
+/** `owner/repo#N` → that repo's issue or PR URL. Delegates to drawer-graph to keep one URL builder. */
+export const referenceUrl = graphReferenceUrl
 
 export const WIDE_BODY_WIDTH = 900
 /** A panel is narrow by nature; only a very wide frame earns it the workbench. */
@@ -433,6 +413,9 @@ export function createDetailDrawer(
     // `openFresh` can run while already open; de-dupe so Esc fires once.
     document.removeEventListener('keydown', onKeydown)
     document.addEventListener('keydown', onKeydown)
+    // `close()` disconnects the observer; re-attach so panel/editor resizing
+    // keeps flipping `data-layout` after reopening.
+    if (layoutObserver === null) observeLayout()
   }
 
   function close(): void {

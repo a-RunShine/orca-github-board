@@ -61,7 +61,7 @@ _Avoid_: 弱关系、间接关系
 在 Issue 视图的行尾显示关联 PR、在 PR 视图的行尾显示关联 issue 的跨类型链接；它不是该视图的主关系。
 
 **已关闭**:
-issue 或 PR 在 GitHub 上的 closed 状态（可能是完成、wontfix 或重复），或**本地议题**中 `Status:` 明确为 `resolved`、`done`、`closed`、`wontfix` 的状态（不以勾选框全勾推断）。看板默认隐藏已关闭项，并提供「显示已关闭」开关。
+issue 或 PR 在 GitHub 上的 closed 状态（可能是完成、wontfix 或重复），或**本地议题**中 `Status:` 明确为 `resolved`、`done`、`closed`、`wontfix` 的状态（不以勾选框全勾推断）。看板默认隐藏已关闭项，并提供已关闭范围选择（仅开放 / 近 7 天已关闭 / 近 30 天已关闭 / 全部已关闭）。
 _Avoid_: 已完成、完成
 
 **关闭引用**:

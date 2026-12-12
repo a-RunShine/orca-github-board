@@ -522,6 +522,7 @@ type BoardHarness = {
   emitWorkspace: (workspaceId: string | null) => void
   fireSettings: (key: string) => void
   setOverride: (value: string) => void
+  setShowClosed: (value: boolean) => void
   setActiveWorkspace: (workspaceId: string) => void
   byClass: (cls: string) => MiniElement[]
   backdropHidden: () => boolean
@@ -567,6 +568,7 @@ function mountTestBoard(): BoardHarness {
 
   let activeWorkspace = 'wA'
   let overrideRepo = ''
+  let showClosed = false
   const workspaceHandlers: ((payload: unknown) => void)[] = []
   const settingsHandlers: ((change: { key: string }) => void)[] = []
 
@@ -578,7 +580,7 @@ function mountTestBoard(): BoardHarness {
     settings: {
       get: async (key: string): Promise<unknown> => {
         if (key === 'repoOverride') return overrideRepo
-        if (key === 'showClosed') return false
+        if (key === 'showClosed') return showClosed
         return undefined
       },
       set: async (key: string, value: unknown): Promise<void> => {
@@ -652,6 +654,9 @@ function mountTestBoard(): BoardHarness {
     },
     setOverride: (value: string) => {
       overrideRepo = value
+    },
+    setShowClosed: (value: boolean) => {
+      showClosed = value
     },
     setActiveWorkspace: (workspaceId: string) => {
       activeWorkspace = workspaceId
@@ -761,4 +766,48 @@ test('changing repoOverride closes the drawer and clears history', async () => {
   await openDrawerRow(harness, 7)
   assert.equal(harness.backdropHidden(), false)
   assert.equal(harness.backDisabled(), true)
+})
+
+test('global showClosed flip does not overwrite a workspace with a saved 7d/30d range', async () => {
+  const harness = mountTestBoard()
+  await sleep(80)
+  harness.emitWorkspace('wA')
+  await sleep(80)
+
+  // 用户在 A 选了「近 7 天」：change 处理会把范围写进该工作区的会话。
+  const select = harness.byClass('ghb-closed-range')[0]
+  assert.ok(select)
+  select!.value = '7d'
+  select!.dispatchEvent({ type: 'change' })
+  await sleep(80)
+  assert.equal(harness.byClass('ghb-closed-range')[0]?.value, '7d')
+
+  // 别处翻旧 showClosed 开关：A 已有会话，范围保持不动。
+  harness.setShowClosed(true)
+  harness.fireSettings('showClosed')
+  await sleep(80)
+  assert.equal(harness.byClass('ghb-closed-range')[0]?.value, '7d')
+
+  // 再切到 30 天同样不受全局开关影响。
+  select!.value = '30d'
+  select!.dispatchEvent({ type: 'change' })
+  await sleep(80)
+  harness.setShowClosed(false)
+  harness.fireSettings('showClosed')
+  await sleep(80)
+  assert.equal(harness.byClass('ghb-closed-range')[0]?.value, '30d')
+})
+
+test('global showClosed flip applies as the default when the workspace has no saved session', async () => {
+  const harness = mountTestBoard()
+  await sleep(80)
+  harness.emitWorkspace('wA')
+  await sleep(80)
+  assert.equal(harness.byClass('ghb-closed-range')[0]?.value, 'open')
+
+  // A 从未存过会话：全局开 = 全部已关闭，直接作为默认值。
+  harness.setShowClosed(true)
+  harness.fireSettings('showClosed')
+  await sleep(80)
+  assert.equal(harness.byClass('ghb-closed-range')[0]?.value, 'all')
 })

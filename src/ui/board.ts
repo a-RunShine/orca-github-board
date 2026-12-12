@@ -581,8 +581,13 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
   }
 
   async function syncShowClosed(): Promise<void> {
-    // 全局开关只做初次默认值：开 = 全部已关闭；之后各工作区用自己的范围。
+    // 全局开关只做初次默认值：开 = 全部已关闭；已有会话状态的工作区保留自己的范围。
     try {
+      const id = currentSessionId()
+      if (sessions.has(id)) {
+        elements.closedRange.value = closedRange
+        return
+      }
       closedRange = closedRangeFromShowClosed((await orca.settings.get('showClosed')) === true)
     } catch {
       closedRange = 'open'
