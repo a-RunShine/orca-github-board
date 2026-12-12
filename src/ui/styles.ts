@@ -332,6 +332,117 @@ export const STYLES = `
     display: none;
   }
 
+  /* 顶部快搜与已关闭范围（#50）：本地筛选控件，摆在开关组之后、刷新之前。 */
+  .ghb-search {
+    display: inline-flex;
+    align-items: center;
+    gap: 0;
+    min-width: 0;
+    border: 1px solid var(--ghb-line);
+    border-radius: 7px;
+    background: var(--ghb-surface);
+  }
+
+  .ghb-search-input {
+    width: 150px;
+    max-width: 38vw;
+    padding: 3px 4px 3px 8px;
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
+    color: ${FOREGROUND};
+    font: inherit;
+    font-size: 11px;
+  }
+
+  .ghb-search-input:focus {
+    outline: none;
+  }
+
+  .ghb-search:focus-within {
+    border-color: var(--ghb-accent-border);
+  }
+
+  .ghb-search-clear {
+    flex: none;
+    padding: 2px 8px;
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--ghb-muted);
+    font: inherit;
+    font-size: 12px;
+    line-height: 1;
+    cursor: pointer;
+  }
+
+  .ghb-search-clear:hover {
+    color: ${FOREGROUND};
+  }
+
+  .ghb-closed-range-wrap {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 11px;
+    color: var(--ghb-muted);
+    cursor: pointer;
+    user-select: none;
+  }
+
+  .ghb-closed-range {
+    max-width: 150px;
+    padding: 3px 6px;
+    border: 1px solid var(--ghb-line);
+    border-radius: 7px;
+    background: var(--ghb-surface);
+    color: ${FOREGROUND};
+    font: inherit;
+    font-size: 11px;
+    cursor: pointer;
+  }
+
+  .ghb-filter-empty {
+    max-width: 440px;
+    margin: 5vh auto 0;
+    padding: 24px 16px;
+    border: 1px dashed var(--ghb-line);
+    border-radius: 10px;
+    text-align: center;
+  }
+
+  .ghb-filter-empty-title {
+    margin: 0 0 6px;
+    font-size: 14px;
+    font-weight: 600;
+    color: ${FOREGROUND};
+  }
+
+  .ghb-filter-empty-text {
+    margin: 0 0 12px;
+    color: var(--ghb-muted);
+  }
+
+  .ghb-filter-empty-clear {
+    padding: 3px 12px;
+    border: 1px solid var(--ghb-line);
+    border-radius: 6px;
+    background: rgba(127, 127, 127, 0.08);
+    color: ${FOREGROUND};
+    font: inherit;
+    font-size: 12px;
+    cursor: pointer;
+  }
+
+  .ghb-filter-empty-clear:hover {
+    background: rgba(127, 127, 127, 0.16);
+  }
+
+  /* 已关闭的 issue 行与波次行一致：降透明度，开放条目保持突出。 */
+  .ghb-issue-row[data-state="closed"] {
+    opacity: 0.62;
+  }
+
   .ghb-jump-notice {
     display: flex;
     align-items: center;
