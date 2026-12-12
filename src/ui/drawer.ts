@@ -1,5 +1,6 @@
 import { element } from './dom.ts'
 import type { BoardModel } from '../worker/model.ts'
+import type { DrawerSnapshot } from './workspace-session.ts'
 import {
   createCommentBox,
   createReviewPanel,
@@ -88,6 +89,13 @@ export type DetailDrawer = {
   isOpen: () => boolean
   /** Session-memory cache keyed by repo + kind + number; refresh bypasses it. */
   cache: Map<string, IssueDetail | PrDetail>
+  /**
+   * 当前抽屉快照：未打开时为 `null`。工作区切换前暂存，切回时还原。
+   * `activeTab` 与 `graphCollapsed`（关系区收起状态）为 #51 的局部关系图预留。
+   */
+  getSnapshot: () => DrawerSnapshot
+  /** `null` 表示关闭并清空历史；非空则恢复条目、返回/前进栈与 tab/收起状态。 */
+  restoreSnapshot: (snapshot: DrawerSnapshot) => void
 }
 
 type CurrentItem = { kind: 'issue' | 'pr'; number: number; title: string; url: string }
@@ -936,6 +944,31 @@ export function createDetailDrawer(
     void load(item, false)
   }
 
+  function getSnapshot(): DrawerSnapshot {
+    if (!opened || !current) return null
+    return {
+      item: { ...current },
+      backStack: backStack.map((entry) => ({ ...entry })),
+      forwardStack: forwardStack.map((entry) => ({ ...entry })),
+      activeTab: tab,
+      graphCollapsed: !relationsExpanded
+    }
+  }
+
+  function restoreSnapshot(snapshot: DrawerSnapshot): void {
+    if (!snapshot) {
+      close()
+      return
+    }
+    backStack = snapshot.backStack.map((entry) => ({ ...entry }))
+    forwardStack = snapshot.forwardStack.map((entry) => ({ ...entry }))
+    relationsExpanded = !snapshot.graphCollapsed
+    setTab(snapshot.activeTab)
+    updateNavButtons()
+    show()
+    void load({ ...snapshot.item }, false)
+  }
+
   return {
     element: backdrop,
     cache,
@@ -949,7 +982,9 @@ export function createDetailDrawer(
     openPr: (pr: PrDetailInput) => {
       openFresh({ kind: 'pr', ...pr })
     },
-    close
+    close,
+    getSnapshot,
+    restoreSnapshot
   }
 }
 

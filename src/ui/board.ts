@@ -24,6 +24,11 @@ import { followTheme, installFrameStyles } from './styles.ts'
 import { BOARD_TITLE } from './title.ts'
 import { shouldFollowWorkspace } from './workspace-follow.ts'
 import {
+  closedRangeFromShowClosed,
+  createWorkspaceSessionStore,
+  showClosedFromClosedRange
+} from './workspace-session.ts'
+import {
   currentLayout,
   emptyViewState,
   focusItem,
@@ -360,6 +365,11 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
   root.append(drawer.element)
   let selectedFeature = ALL_FEATURES_KEY
   let showClosed = false
+  // 按工作区隔离的会话状态（#48）：抽屉快照、搜索词（#50 预留）、
+  // 已关闭范围（#50 预留，与 showClosed 开关兼容）、分组折叠（#49 预留）。
+  const sessions = createWorkspaceSessionStore()
+  let searchQuery = ''
+  let collapsedGroups = new Set<string>()
   let jumpNotice: JumpNotice | null = null
   let busy = false
   let timer: ReturnType<typeof setInterval> | null = null
@@ -387,6 +397,7 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
   elements.refresh.addEventListener('click', retry)
   elements.showClosed.addEventListener('change', () => {
     showClosed = elements.showClosed.checked
+    persistWorkspaceUiState()
     void load()
   })
   elements.sourceButtons.github.addEventListener('click', () => void chooseSource('github'))
@@ -549,6 +560,38 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
     elements.follow.hidden = !pinned
   }
 
+  /** The session bucket for the current workspace (panel follows focus, editor stays bound). */
+  function currentSessionId(): string | null {
+    if (followsWorkspace) return currentWorkspaceId
+    return boundWorkspaceId ?? currentWorkspaceId
+  }
+
+  /** 暂存当前工作区的抽屉、搜索、已关闭范围与折叠分组，供切回时还原。 */
+  function persistWorkspaceUiState(id: string | null = currentSessionId()): void {
+    sessions.save(id, {
+      drawerSnapshot: drawer.getSnapshot(),
+      searchQuery,
+      closedRange: closedRangeFromShowClosed(showClosed),
+      collapsedGroups: new Set(collapsedGroups)
+    })
+  }
+
+  /** 恢复目标工作区的会话状态；从未见过的工作区回到默认并关闭残留抽屉。 */
+  function restoreWorkspaceUiState(id: string | null): void {
+    const stored = sessions.restore(id)
+    searchQuery = stored.searchQuery
+    collapsedGroups = new Set(stored.collapsedGroups)
+    showClosed = showClosedFromClosedRange(stored.closedRange)
+    elements.showClosed.checked = showClosed
+    drawer.restoreSnapshot(stored.drawerSnapshot)
+  }
+
+  /** 同工作区内数据源或仓库覆盖变化：抽屉历史不再兼容，直接关闭并清空。 */
+  function clearWorkspaceDrawer(id: string | null): void {
+    drawer.close()
+    sessions.clearDrawer(id)
+  }
+
   async function unfixRepo(): Promise<void> {
     elements.follow.disabled = true
     try {
@@ -567,6 +610,8 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
     // The settings event can arrive after `unfixRepo` already applied the same value.
     if (next === overrideRepo) return
     overrideRepo = next
+    // 仓库覆盖变化后旧抽屉内容不再属于当前仓库：立即关闭并清空历史。
+    clearWorkspaceDrawer(currentSessionId())
     renderPinned()
     await load({ reset: true })
   }
@@ -603,11 +648,16 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
     renderPinned()
 
     const previousId = currentWorkspaceId
-    currentWorkspaceId = nextId
     const nextStoredSource = nextId !== null ? await readStoredDataSource(orca.storage, nextId) : null
     if (seq !== workspaceSeq) return
     if (shouldFollowWorkspace(previousId, nextId, override, activeSource, nextStoredSource)) {
+      // 先暂存离开的工作区，再恢复目标工作区：B 没抽屉就立即关闭，A 的内容绝不残留。
+      persistWorkspaceUiState(previousId)
+      currentWorkspaceId = nextId
+      restoreWorkspaceUiState(nextId)
       await load({ reset: true })
+    } else {
+      currentWorkspaceId = nextId
     }
   }
 
@@ -619,6 +669,8 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
   async function chooseSource(source: DataSource): Promise<void> {
     if (current?.demo) return
     const workspaceId = targetWorkspaceId()
+    // 数据源切换后旧抽屉内容不再兼容：立即关闭并清空该工作区的抽屉快照。
+    clearWorkspaceDrawer(currentSessionId())
     activeSource = source
     if (source === 'local' && state.view !== 'issue') {
       state = switchView(state, 'issue')
