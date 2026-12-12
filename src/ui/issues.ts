@@ -345,6 +345,8 @@ function fillIssueRow(
 ): void {
   const displayId = issueDisplayId(issue)
   row.dataset.issue = String(issue.number)
+  // 已关闭行降透明度（样式表 `.ghb-issue-row[data-state="closed"]`），与波次行一致。
+  row.dataset.state = issue.state
   row.style.setProperty('--depth', String(depth))
   row.setAttribute('role', 'button')
   row.tabIndex = 0
