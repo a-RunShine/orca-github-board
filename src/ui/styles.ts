@@ -3554,13 +3554,109 @@ export const STYLES = `
     line-height: 1.6;
   }
 
+  .ghb-drawer-md .ghb-md-list .ghb-md-list {
+    margin: 3px 0 3px;
+  }
+
   .ghb-drawer-md .ghb-md-item {
     margin: 2px 0;
+    word-break: break-word;
+  }
+
+  .ghb-drawer-md .ghb-md-task-item {
+    list-style: none;
+    margin-left: -16px;
   }
 
   .ghb-drawer-md .ghb-md-checkbox {
     margin-right: 6px;
     accent-color: var(--ghb-ok-strong);
+  }
+
+  .ghb-drawer-md .ghb-md-strong {
+    font-weight: 600;
+    color: ${FOREGROUND};
+  }
+
+  .ghb-drawer-md .ghb-md-em {
+    font-style: italic;
+  }
+
+  .ghb-drawer-md .ghb-md-del {
+    text-decoration: line-through;
+    color: var(--ghb-muted);
+  }
+
+  .ghb-drawer-md .ghb-md-hr {
+    margin: 12px 0;
+    border: 0;
+    border-top: 1px solid var(--ghb-line-soft);
+  }
+
+  .ghb-drawer-md .ghb-md-quote {
+    margin: 0 0 8px;
+    padding: 4px 10px;
+    border-left: 3px solid var(--ghb-line);
+    background: rgba(127, 127, 127, 0.05);
+    border-radius: 0 4px 4px 0;
+    color: var(--ghb-muted);
+  }
+
+  .ghb-drawer-md .ghb-md-quote > :last-child {
+    margin-bottom: 0;
+  }
+
+  .ghb-drawer-md .ghb-md-table-wrap {
+    margin: 0 0 10px;
+    overflow-x: auto;
+    border: 1px solid var(--ghb-line-soft);
+    border-radius: 6px;
+  }
+
+  .ghb-drawer-md .ghb-md-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12px;
+    line-height: 1.5;
+  }
+
+  .ghb-drawer-md .ghb-md-th,
+  .ghb-drawer-md .ghb-md-td {
+    padding: 6px 10px;
+    border-bottom: 1px solid var(--ghb-line-soft);
+    border-right: 1px solid var(--ghb-line-soft);
+    text-align: left;
+    vertical-align: top;
+    word-break: break-word;
+  }
+
+  .ghb-drawer-md .ghb-md-th:last-child,
+  .ghb-drawer-md .ghb-md-td:last-child {
+    border-right: 0;
+  }
+
+  .ghb-drawer-md .ghb-md-table tbody tr:last-child .ghb-md-td {
+    border-bottom: 0;
+  }
+
+  .ghb-drawer-md .ghb-md-th {
+    font-weight: 600;
+    color: ${FOREGROUND};
+    background: rgba(127, 127, 127, 0.08);
+    white-space: nowrap;
+  }
+
+  .ghb-drawer-md .ghb-md-table tbody tr:nth-child(even) {
+    background: rgba(127, 127, 127, 0.03);
+  }
+
+  .ghb-drawer-md .ghb-md-img {
+    display: block;
+    max-width: 100%;
+    height: auto;
+    margin: 6px 0;
+    border-radius: 6px;
+    border: 1px solid var(--ghb-line-soft);
   }
 
   .ghb-drawer-md .ghb-md-code {
