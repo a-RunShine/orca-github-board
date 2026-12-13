@@ -17,15 +17,22 @@ export type BoardFilterOptions = {
   nowMs?: number
 }
 
-export const CLOSED_RANGE_OPTIONS: { value: ClosedRange; text: string }[] = [
-  { value: 'open', text: '仅开放' },
-  { value: '7d', text: '近 7 天已关闭' },
-  { value: '30d', text: '近 30 天已关闭' },
-  { value: 'all', text: '全部已关闭' }
+export const CLOSED_RANGE_OPTIONS: {
+  value: ClosedRange
+  text: string
+  short: string
+  title: string
+}[] = [
+  { value: 'open', text: '仅开放', short: '仅开', title: '仅显示开放项（隐藏已关闭）' },
+  { value: '3d', text: '近 3 天已关闭', short: '3天', title: '显示开放项及近 3 天内已关闭项' },
+  { value: '7d', text: '近 7 天已关闭', short: '7天', title: '显示开放项及近 7 天内已关闭项' },
+  { value: '30d', text: '近 30 天已关闭', short: '30天', title: '显示开放项及近 30 天内已关闭项' },
+  { value: 'all', text: '全部已关闭', short: '全', title: '显示开放项及全部已关闭项' }
 ]
 
 const DAY_MS = 24 * 60 * 60 * 1000
-const CLOSED_WINDOW_MS: Record<'7d' | '30d', number> = {
+const CLOSED_WINDOW_MS: Record<'3d' | '7d' | '30d', number> = {
+  '3d': 3 * DAY_MS,
   '7d': 7 * DAY_MS,
   '30d': 30 * DAY_MS
 }

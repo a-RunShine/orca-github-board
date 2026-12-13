@@ -139,13 +139,17 @@ test('isClosedItemVisible keeps open items always visible', () => {
   }
 })
 
-test('isClosedItemVisible filters closed items by the four ranges', () => {
-  // 3 天前关闭：7d/30d/all 可见，open 隐藏。
-  for (const range of ['7d', '30d', 'all'] as const) {
-    assert.equal(isClosedItemVisible('closed', isoDaysAgo(3), range, NOW), true)
-    assert.equal(isClosedItemVisible('merged', isoDaysAgo(3), range, NOW), true)
+test('isClosedItemVisible filters closed items by the five ranges', () => {
+  // 2 天前关闭：3d/7d/30d/all 可见，open 隐藏。
+  for (const range of ['3d', '7d', '30d', 'all'] as const) {
+    assert.equal(isClosedItemVisible('closed', isoDaysAgo(2), range, NOW), true)
+    assert.equal(isClosedItemVisible('merged', isoDaysAgo(2), range, NOW), true)
   }
-  assert.equal(isClosedItemVisible('closed', isoDaysAgo(3), 'open', NOW), false)
+  assert.equal(isClosedItemVisible('closed', isoDaysAgo(2), 'open', NOW), false)
+
+  // 5 天前关闭：3d 隐藏，7d/30d/all 可见。
+  assert.equal(isClosedItemVisible('closed', isoDaysAgo(5), '3d', NOW), false)
+  assert.equal(isClosedItemVisible('closed', isoDaysAgo(5), '7d', NOW), true)
 
   // 20 天前关闭：只有 30d/all 可见。
   assert.equal(isClosedItemVisible('closed', isoDaysAgo(20), '7d', NOW), false)
@@ -157,11 +161,13 @@ test('isClosedItemVisible filters closed items by the four ranges', () => {
   assert.equal(isClosedItemVisible('closed', isoDaysAgo(40), 'all', NOW), true)
 
   // 坏时间戳的已关闭项宁可留下，不静默丢失。
+  assert.equal(isClosedItemVisible('closed', 'not-a-date', '3d', NOW), true)
   assert.equal(isClosedItemVisible('closed', 'not-a-date', '7d', NOW), true)
 })
 
 test('closedRangeNeedsFetch is true for any range that includes closed items', () => {
   assert.equal(closedRangeNeedsFetch('open'), false)
+  assert.equal(closedRangeNeedsFetch('3d'), true)
   assert.equal(closedRangeNeedsFetch('7d'), true)
   assert.equal(closedRangeNeedsFetch('30d'), true)
   assert.equal(closedRangeNeedsFetch('all'), true)
@@ -705,7 +711,21 @@ function mountTestBoard(): BoardHarness {
 const issueNumbers = (harness: BoardHarness): number[] =>
   harness.issueRows().map((row) => Number(row.dataset.issue)).sort((a, b) => a - b)
 
-test('board header renders quick search and the four closed-range options', async () => {
+const closedRangeButtons = (harness: BoardHarness): MiniElement[] =>
+  harness
+    .closedRange()
+    .children.filter((child): child is MiniElement => child instanceof MiniElement && child.tagName === 'button')
+
+const activeClosedRange = (harness: BoardHarness): string =>
+  closedRangeButtons(harness).find((btn) => btn.getAttribute('aria-pressed') === 'true')?.dataset.value ?? ''
+
+const clickClosedRange = (harness: BoardHarness, value: ClosedRange): void => {
+  const btn = closedRangeButtons(harness).find((node) => node.dataset.value === value)
+  assert.ok(btn, `expected closed range button ${value}`)
+  btn!.dispatchEvent({ type: 'click' })
+}
+
+test('board header renders quick search and the five closed-range segmented buttons', async () => {
   const harness = mountTestBoard()
   await sleep(80)
   harness.emitWorkspace('wA')
@@ -715,15 +735,16 @@ test('board header renders quick search and the four closed-range options', asyn
   assert.ok(input.title !== undefined)
   assert.equal(harness.searchClear().hidden, true)
 
-  const select = harness.closedRange()
-  const options = select.children.filter(
-    (child): child is MiniElement => child instanceof MiniElement && child.tagName === 'option'
-  )
+  const buttons = closedRangeButtons(harness)
   assert.deepEqual(
-    options.map((opt) => opt.value),
+    buttons.map((btn) => btn.dataset.value),
     CLOSED_RANGE_OPTIONS.map((opt) => opt.value)
   )
-  assert.equal(select.value, 'open')
+  assert.deepEqual(
+    buttons.map((btn) => btn.textContent),
+    ['仅开', '3天', '7天', '30天', '全']
+  )
+  assert.equal(activeClosedRange(harness), 'open')
 })
 
 test('typing in quick search filters rows locally without new board.get', async () => {
@@ -782,16 +803,13 @@ test('closed-range selector fetches closed items and filters them by recency', a
   await sleep(80)
   assert.equal(harness.lastBoardGetInput()?.includeClosed, false)
 
-  const select = harness.closedRange()
-  select.value = '7d'
-  select.dispatchEvent({ type: 'change' })
+  clickClosedRange(harness, '7d')
   await sleep(80)
   assert.equal(harness.lastBoardGetInput()?.includeClosed, true)
   // 近 7 天：#21 留下，45 天前的 #22 仍隐藏。
   assert.deepEqual(issueNumbers(harness), [7, 10, 21])
 
-  select.value = 'all'
-  select.dispatchEvent({ type: 'change' })
+  clickClosedRange(harness, 'all')
   await sleep(80)
   assert.deepEqual(issueNumbers(harness), [7, 10, 21, 22])
 
@@ -807,8 +825,7 @@ test('closed-range selector fetches closed items and filters them by recency', a
     [7, 10]
   )
 
-  select.value = 'open'
-  select.dispatchEvent({ type: 'change' })
+  clickClosedRange(harness, 'open')
   await sleep(80)
   assert.deepEqual(issueNumbers(harness), [7, 10])
 })
@@ -869,9 +886,7 @@ test('search and closed range are isolated per workspace and restored on return'
   input.value = 'session'
   input.dispatchEvent({ type: 'input' })
   assert.deepEqual(issueNumbers(harness), [10])
-  const select = harness.closedRange()
-  select.value = 'all'
-  select.dispatchEvent({ type: 'change' })
+  clickClosedRange(harness, 'all')
   await sleep(80)
 
   // 切到 B：搜索与范围都回到默认，互不串用。
@@ -879,7 +894,7 @@ test('search and closed range are isolated per workspace and restored on return'
   harness.emitWorkspace('wB')
   await sleep(80)
   assert.equal(harness.searchInput().value, '')
-  assert.equal(harness.closedRange().value, 'open')
+  assert.equal(activeClosedRange(harness), 'open')
   assert.deepEqual(issueNumbers(harness), [31, 32])
 
   // 切回 A：搜索词与范围自动还原。
@@ -887,6 +902,6 @@ test('search and closed range are isolated per workspace and restored on return'
   harness.emitWorkspace('wA')
   await sleep(80)
   assert.equal(harness.searchInput().value, 'session')
-  assert.equal(harness.closedRange().value, 'all')
+  assert.equal(activeClosedRange(harness), 'all')
   assert.deepEqual(issueNumbers(harness), [10])
 })

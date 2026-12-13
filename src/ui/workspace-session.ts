@@ -6,7 +6,7 @@
  * 搜索词与折叠分组的完整 UI 在 #49/#50 落地，这里先把字段与存取准备好。
  */
 
-export type ClosedRange = 'open' | '7d' | '30d' | 'all'
+export type ClosedRange = 'open' | '3d' | '7d' | '30d' | 'all'
 
 export type DrawerSnapshotItem = {
   kind: 'issue' | 'pr'
