@@ -75,7 +75,8 @@ type Elements = {
   refresh: HTMLButtonElement
   search: HTMLInputElement
   searchClear: HTMLButtonElement
-  closedRange: HTMLSelectElement
+  closedRangeRoot: HTMLElement
+  closedRangeButtons: Record<ClosedRange, HTMLButtonElement>
   issueLinesLabel: HTMLLabelElement
   issueLines: HTMLInputElement
   issueRailLabel: HTMLLabelElement
@@ -205,17 +206,16 @@ function buildShell(root: HTMLElement, surface: BoardSurface): Elements {
   searchClear.hidden = true
   searchWrap.append(search, searchClear)
 
-  const closedRangeWrap = el('label', 'ghb-closed-range-wrap')
-  const closedRange = el('select', 'ghb-closed-range')
-  closedRange.setAttribute('aria-label', '已关闭范围')
-  closedRange.title = '已关闭范围'
+  const closedRangeControl = segmented<ClosedRange>(
+    '已关闭范围',
+    CLOSED_RANGE_OPTIONS.map((option) => ({ value: option.value, text: option.short }))
+  )
+  closedRangeControl.root.classList.add('ghb-closed-range')
   for (const option of CLOSED_RANGE_OPTIONS) {
-    const node = el('option', '', option.text)
-    node.value = option.value
-    closedRange.append(node)
+    const btn = closedRangeControl.buttons[option.value]
+    btn.title = option.title
+    btn.setAttribute('aria-pressed', option.value === 'open' ? 'true' : 'false')
   }
-  closedRange.value = 'open'
-  closedRangeWrap.append(closedRange)
 
   const refresh = el('button', 'ghb-refresh', '刷新')
   refresh.type = 'button'
@@ -225,7 +225,7 @@ function buildShell(root: HTMLElement, surface: BoardSurface): Elements {
   headTop.append(heading, demo, repo, pinned, follow, refresh)
 
   const headFilter = el('div', 'ghb-head-filter')
-  headFilter.append(searchWrap, closedRangeWrap, linesLabel, railLabel)
+  headFilter.append(searchWrap, closedRangeControl.root, linesLabel, railLabel)
 
   header.append(headTop, switches, headFilter)
 
@@ -242,7 +242,8 @@ function buildShell(root: HTMLElement, surface: BoardSurface): Elements {
     refresh,
     search,
     searchClear,
-    closedRange,
+    closedRangeRoot: closedRangeControl.root,
+    closedRangeButtons: closedRangeControl.buttons,
     issueLinesLabel: linesLabel,
     issueLines,
     issueRailLabel: railLabel,
@@ -434,11 +435,24 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
     persistWorkspaceUiState()
     if (current) paintBody()
   })
-  elements.closedRange.addEventListener('change', () => {
-    closedRange = elements.closedRange.value as ClosedRange
-    persistWorkspaceUiState()
-    void load()
-  })
+  function renderClosedRange(): void {
+    for (const option of CLOSED_RANGE_OPTIONS) {
+      elements.closedRangeButtons[option.value].setAttribute(
+        'aria-pressed',
+        closedRange === option.value ? 'true' : 'false'
+      )
+    }
+  }
+
+  for (const option of CLOSED_RANGE_OPTIONS) {
+    elements.closedRangeButtons[option.value].addEventListener('click', () => {
+      if (closedRange === option.value) return
+      closedRange = option.value
+      renderClosedRange()
+      persistWorkspaceUiState()
+      void load()
+    })
+  }
   elements.sourceButtons.github.addEventListener('click', () => void chooseSource('github'))
   elements.sourceButtons.local.addEventListener('click', () => void chooseSource('local'))
   elements.featureFilter.addEventListener('change', () => {
@@ -579,14 +593,14 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
     try {
       const id = currentSessionId()
       if (sessions.has(id)) {
-        elements.closedRange.value = closedRange
+        renderClosedRange()
         return
       }
       closedRange = closedRangeFromShowClosed((await orca.settings.get('showClosed')) === true)
     } catch {
       closedRange = 'open'
     }
-    elements.closedRange.value = closedRange
+    renderClosedRange()
   }
 
   async function readOverrideSetting(): Promise<string> {
@@ -629,7 +643,7 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
     closedRange = stored.closedRange
     elements.search.value = searchQuery
     elements.searchClear.hidden = normalizeSearchQuery(searchQuery) === ''
-    elements.closedRange.value = closedRange
+    renderClosedRange()
     drawer.restoreSnapshot(stored.drawerSnapshot)
   }
 
@@ -978,7 +992,7 @@ export function mountBoard(root: HTMLElement, options: { surface: BoardSurface }
       searchQuery = ''
       elements.searchClear.hidden = true
       closedRange = 'open'
-      elements.closedRange.value = closedRange
+      renderClosedRange()
       persistWorkspaceUiState()
       void load()
     })

@@ -390,40 +390,23 @@ export const STYLES = `
     color: ${FOREGROUND};
   }
 
-  .ghb-closed-range-wrap {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    flex: none;
-    min-width: 0;
-    max-width: 100%;
-    font-size: 11px;
-    color: var(--ghb-muted);
-    cursor: pointer;
-    user-select: none;
-  }
-
   .ghb-closed-range {
-    min-width: 0;
-    max-width: 132px;
-    padding: 3px 6px;
-    border: 1px solid var(--ghb-line);
-    border-radius: 7px;
-    background: var(--ghb-surface);
-    color: ${FOREGROUND};
-    font: inherit;
-    font-size: 11px;
-    cursor: pointer;
+    flex: none;
   }
 
-  /* 窄侧栏（面板约 340–420px）：快搜占满一行可收缩，下拉与刷新换到下一行。 */
+  .ghb-closed-range .ghb-seg-btn {
+    padding: 3px 7px;
+    font-size: 11px;
+  }
+
+  /* 窄侧栏（面板约 340–420px）：快搜占满剩余空间，分段按钮紧凑不换行。 */
   .ghb-root[data-surface="panel"] .ghb-search {
-    flex: 1 1 120px;
+    flex: 1 1 110px;
     max-width: 100%;
   }
 
-  .ghb-root[data-surface="panel"] .ghb-closed-range {
-    max-width: 118px;
+  .ghb-root[data-surface="panel"] .ghb-closed-range .ghb-seg-btn {
+    padding: 3px 6px;
   }
 
   .ghb-filter-empty {
