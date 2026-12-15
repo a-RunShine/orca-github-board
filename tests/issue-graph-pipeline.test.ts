@@ -3,7 +3,7 @@ import { buildModel, type BuildInput } from '../src/worker/build.ts'
 import type { RawIssue } from '../src/worker/github.ts'
 import type { BoardModel } from '../src/worker/model.ts'
 import { buildLocalGraph } from '../src/ui/drawer-graph.ts'
-import { issueRelations } from '../src/ui/issue-relations.ts'
+import { issueRelations, visibleParent } from '../src/ui/issue-relations.ts'
 
 function rawIssue(
   number: number,
@@ -160,4 +160,13 @@ test('UI relation projections read one-sided blocking from canonical edges on bo
   const blocked = buildLocalGraph({ kind: 'issue', number: 20 }, model)
   assert.ok(blocked.upstream.some((node) => node.number === 10 && node.prefix === '被阻'))
   assert.ok(!blocked.downstream.some((node) => node.number === 10))
+})
+
+test('UI depth walks through a hidden intermediate parent to the visible ancestor', () => {
+  const model = modelOf([
+    rawIssue(100, 'OPEN', { subIssues: { nodes: [ref(200)] } }),
+    rawIssue(300, 'OPEN', { parent: ref(200) })
+  ])
+  assert.equal(visibleParent(model, 300), 100)
+  assert.equal(visibleParent(model, 100), null)
 })

@@ -75,3 +75,21 @@ export function issueRelations(
 function ascending(left: number, right: number): number {
   return left - right
 }
+
+/**
+ * Nearest visible ancestor used for tree indentation. Edges only cover visible
+ * endpoints, so a hidden intermediate parent is walked through by matching the
+ * raw hidden ref against a visible parent's listed sub-issues.
+ */
+export function visibleParent(
+  model: Pick<BoardModel, 'edges'> & { issues?: readonly IssueNode[] },
+  number: number
+): number | null {
+  const direct = issueRelations(model, number).parent
+  const issues = model.issues ?? []
+  const visible = new Set(issues.map((entry) => entry.number))
+  if (direct !== null && visible.has(direct)) return direct
+  if (direct === null) return null
+  const parent = issues.find((entry) => entry.subIssues.includes(direct))
+  return parent && parent.number !== number ? parent.number : null
+}

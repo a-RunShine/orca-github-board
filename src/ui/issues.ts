@@ -1,7 +1,7 @@
 import type { BoardModel, IssueGroup, IssueNode } from '../worker/model.ts'
 import type { BoardSurface } from './board.ts'
 import { element, round, svgElement, svgPath } from './dom.ts'
-import { issueRelations } from './issue-relations.ts'
+import { issueRelations, visibleParent } from './issue-relations.ts'
 import {
   addRelationChip,
   appendIssuePeople,
@@ -599,7 +599,7 @@ function depthOf(
   let current = issue.number
   const seen = new Set<number>([issue.number])
   for (;;) {
-    const parent = issueRelations(model, current).parent
+    const parent = visibleParent(model, current)
     if (parent === null || seen.has(parent)) break
     const parentIssue = byNumber.get(parent)
     if (!parentIssue) break
