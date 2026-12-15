@@ -297,8 +297,23 @@ function graphModel(): BoardModel {
     prs,
     issueGroups: [{ key: 'orphan', title: '其他 issue', kind: 'orphan', issueNumbers: [6, 7, 8, 10, 11, 12, 13] }],
     prGroups: [{ key: 'issue:7', title: 'Fix root', kind: 'issue', prNumbers: [21, 22] }],
-    edges: [],
-    issueFocus: {},
+    edges: [
+      { from: 6, to: 7, kind: 'parent', strength: 'hard' },
+      { from: 7, to: 8, kind: 'parent', strength: 'hard' },
+      { from: 10, to: 7, kind: 'blocks', strength: 'hard' },
+      { from: 7, to: 11, kind: 'blocks', strength: 'hard' },
+      { from: 7, to: 12, kind: 'duplicate', strength: 'soft' },
+      { from: 7, to: 13, kind: 'relates', strength: 'soft' }
+    ],
+    issueFocus: {
+      '6': { focus: 6, upstream: [], downstream: [7], tail: [] },
+      '7': { focus: 7, upstream: [6, 10], downstream: [8, 11], tail: [21] },
+      '8': { focus: 8, upstream: [7], downstream: [], tail: [] },
+      '10': { focus: 10, upstream: [], downstream: [7], tail: [] },
+      '11': { focus: 11, upstream: [7], downstream: [], tail: [] },
+      '12': { focus: 12, upstream: [], downstream: [], tail: [] },
+      '13': { focus: 13, upstream: [], downstream: [], tail: [] }
+    },
     prFocus: {},
     counts: { openIssues: 7, openPrs: 2, hiddenIssues: 0, hiddenPrs: 0 },
     empty: false,
@@ -463,13 +478,22 @@ test('buildLocalGraph sorts each band by relation group then ascending number', 
   const seven = model.issues.find((entry) => entry.number === 7)
   assert.ok(seven)
   // 故意打乱：被阻 #10, #5, #3 无序；子 #9, #8 无序。
-  seven!.blockedBy = [10, 5, 3]
-  seven!.subIssues = [9, 8]
   for (const number of [3, 5, 9]) {
     if (!model.issues.some((entry) => entry.number === number)) {
       model.issues.push(issue(number, `Issue ${number}`))
     }
   }
+  model.edges = [
+    { from: 6, to: 7, kind: 'parent', strength: 'hard' },
+    { from: 7, to: 9, kind: 'parent', strength: 'hard' },
+    { from: 7, to: 8, kind: 'parent', strength: 'hard' },
+    { from: 10, to: 7, kind: 'blocks', strength: 'hard' },
+    { from: 5, to: 7, kind: 'blocks', strength: 'hard' },
+    { from: 3, to: 7, kind: 'blocks', strength: 'hard' },
+    { from: 7, to: 11, kind: 'blocks', strength: 'hard' },
+    { from: 7, to: 12, kind: 'duplicate', strength: 'soft' },
+    { from: 7, to: 13, kind: 'relates', strength: 'soft' }
+  ]
   const graph = buildLocalGraph({ kind: 'issue', number: 7 }, model)
   // 上游：父 #6 第一，被阻按编号升序。
   assert.deepEqual(
@@ -601,10 +625,10 @@ test('items with zero relations hide the whole graph container', async () => {
   installUiEnv()
   const drawer = await openIssue7(graphModel(), [])
   const backdrop = drawer.element as unknown as FakeElement
-  // #10 Blocker has no relations at all.
+  // #12 is only the target of #7's duplicate declaration, so it has no relations of its own.
   const chip = backdrop
     .findByClass('ghb-drawer-rel-chip')
-    .find((el) => el.dataset.number === '10')
+    .find((el) => el.dataset.number === '12')
   assert.ok(chip)
   chip!.dispatchEvent(new FakeEvent('click'))
   await flush()
@@ -658,8 +682,11 @@ test('a node in both bands renders once with upstream priority', () => {
   const seven = model.issues.find((entry) => entry.number === 7)
   assert.ok(seven)
   // #10 已在上游（blockedBy），再放进下游 blocking；#6 既是父又是 blockedBy（上游内部重复）。
-  seven!.blocking = [...seven!.blocking, 10]
-  seven!.blockedBy = [...seven!.blockedBy, 6]
+  model.edges = [
+    ...model.edges,
+    { from: 7, to: 10, kind: 'blocks', strength: 'hard' },
+    { from: 6, to: 7, kind: 'blocks', strength: 'hard' }
+  ]
   const graph = buildLocalGraph({ kind: 'issue', number: 7 }, model)
   const keys = [...graph.upstream, ...graph.downstream].map((node) => node.key)
   assert.equal(keys.length, new Set(keys).size)

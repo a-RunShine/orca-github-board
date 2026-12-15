@@ -387,8 +387,11 @@ function drawerModel(): BoardModel {
     prs: [],
     issueGroups: [{ key: 'orphan', title: '其他 issue', kind: 'orphan', issueNumbers: [7, 10] }],
     prGroups: [],
-    edges: [],
-    issueFocus: {},
+    edges: [{ from: 10, to: 7, kind: 'blocks', strength: 'hard' }],
+    issueFocus: {
+      '7': { focus: 7, upstream: [10], downstream: [], tail: [] },
+      '10': { focus: 10, upstream: [], downstream: [7], tail: [] }
+    },
     prFocus: {},
     counts: { openIssues: 2, openPrs: 0, hiddenIssues: 0, hiddenPrs: 0 },
     empty: false,
@@ -508,8 +511,17 @@ function boardModelFor(workspaceId: string): BoardModel {
     prs: [],
     issueGroups: [{ key: 'orphan', title: '其他 issue', kind: 'orphan', issueNumbers: [7, 10] }],
     prGroups: [],
-    edges: [],
-    issueFocus: {},
+    edges:
+      workspaceId === 'wA'
+        ? [{ from: 10, to: 7, kind: 'blocks', strength: 'hard' }]
+        : [],
+    issueFocus:
+      workspaceId === 'wA'
+        ? {
+            '7': { focus: 7, upstream: [10], downstream: [], tail: [] },
+            '10': { focus: 10, upstream: [], downstream: [7], tail: [] }
+          }
+        : {},
     prFocus: {},
     counts: { openIssues: 2, openPrs: 0, hiddenIssues: 0, hiddenPrs: 0 },
     empty: false,

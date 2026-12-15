@@ -294,8 +294,21 @@ function relatedModel(): BoardModel {
     prs,
     issueGroups: [{ key: 'orphan', title: '其他 issue', kind: 'orphan', issueNumbers: [7, 8, 10, 11, 12, 13] }],
     prGroups: [{ key: 'issue:7', title: 'Fix root', kind: 'issue', prNumbers: [21, 22] }],
-    edges: [],
-    issueFocus: {},
+    edges: [
+      { from: 7, to: 8, kind: 'parent', strength: 'hard' },
+      { from: 10, to: 7, kind: 'blocks', strength: 'hard' },
+      { from: 7, to: 11, kind: 'blocks', strength: 'hard' },
+      { from: 7, to: 12, kind: 'duplicate', strength: 'soft' },
+      { from: 7, to: 13, kind: 'relates', strength: 'soft' }
+    ],
+    issueFocus: {
+      '7': { focus: 7, upstream: [10], downstream: [8, 11], tail: [21] },
+      '8': { focus: 8, upstream: [7], downstream: [], tail: [] },
+      '10': { focus: 10, upstream: [], downstream: [7], tail: [] },
+      '11': { focus: 11, upstream: [7], downstream: [], tail: [] },
+      '12': { focus: 12, upstream: [], downstream: [], tail: [] },
+      '13': { focus: 13, upstream: [], downstream: [], tail: [] }
+    },
     prFocus: {},
     counts: { openIssues: 6, openPrs: 2, hiddenIssues: 0, hiddenPrs: 0 },
     empty: false,
@@ -401,7 +414,15 @@ test('many relations all render in the scrollable graph with a collapse toggle',
   const model = relatedModel()
   // 10 related issues push the total well past the old 7-chip cap: the #51
   // graph shows every node in its scrollable body instead of hiding them.
-  model.issues[0] = { ...model.issues[0], relatesTo: [13, 30, 31, 32, 33, 34, 35, 36, 37, 38] }
+  model.edges = [
+    ...model.edges,
+    ...[30, 31, 32, 33, 34, 35, 36, 37, 38].map((n) => ({
+      from: 7,
+      to: n,
+      kind: 'relates' as const,
+      strength: 'soft' as const
+    }))
+  ]
   for (const n of [30, 31, 32, 33, 34, 35, 36, 37, 38]) {
     model.issues.push(issue(n, `Related ${n}`))
   }

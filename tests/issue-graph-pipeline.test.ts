@@ -2,6 +2,8 @@ import { assert, test } from 'orca/testing'
 import { buildModel, type BuildInput } from '../src/worker/build.ts'
 import type { RawIssue } from '../src/worker/github.ts'
 import type { BoardModel } from '../src/worker/model.ts'
+import { buildLocalGraph } from '../src/ui/drawer-graph.ts'
+import { issueRelations } from '../src/ui/issue-relations.ts'
 
 function rawIssue(
   number: number,
@@ -144,4 +146,18 @@ test('GitHub pipeline: self references stay out of focus and edges', () => {
   assert.deepEqual(model.edges, [])
   assert.deepEqual(model.issueFocus['1']?.upstream, [])
   assert.deepEqual(model.issueFocus['1']?.downstream, [])
+})
+
+test('UI relation projections read one-sided blocking from canonical edges on both sides', () => {
+  const model = modelOf([
+    rawIssue(10, 'OPEN', { blocking: { nodes: [ref(20)] } }),
+    rawIssue(20, 'OPEN')
+  ])
+  assert.deepEqual(issueRelations(model, 10).blocking, [20])
+  assert.deepEqual(issueRelations(model, 20).blockedBy, [10])
+  const blocker = buildLocalGraph({ kind: 'issue', number: 10 }, model)
+  assert.ok(blocker.downstream.some((node) => node.number === 20 && node.prefix === '阻塞'))
+  const blocked = buildLocalGraph({ kind: 'issue', number: 20 }, model)
+  assert.ok(blocked.upstream.some((node) => node.number === 10 && node.prefix === '被阻'))
+  assert.ok(!blocked.downstream.some((node) => node.number === 10))
 })
