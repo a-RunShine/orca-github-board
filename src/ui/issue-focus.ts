@@ -1,6 +1,7 @@
 import type { BoardModel, IssueNode, IssueWorkState, PrNode } from '../worker/model.ts'
 import type { BoardSurface } from './board.ts'
 import { element, round, svgElement } from './dom.ts'
+import { issueRelations } from './issue-relations.ts'
 import {
   groupTitleByIssue,
   issueDisplayId,
@@ -271,7 +272,7 @@ function mainColumns(
 ): HTMLElement {
   const grid = element('div', 'ghb-focus-main')
   const neighbourhood = model.issueFocus[String(focused.number)]
-  const roles = relationRoles(focused)
+  const roles = relationRoles(model, focused.number)
 
   grid.append(
     relationColumn(
@@ -299,22 +300,23 @@ function mainColumns(
   return grid
 }
 
-function relationRoles(focused: IssueNode): {
+function relationRoles(model: BoardModel, number: number): {
   up: Map<number, string[]>
   down: Map<number, string[]>
 } {
   const up = new Map<number, string[]>()
   const down = new Map<number, string[]>()
-  const add = (map: Map<number, string[]>, number: number, role: string): void => {
-    const list = map.get(number) ?? []
+  const add = (map: Map<number, string[]>, target: number, role: string): void => {
+    const list = map.get(target) ?? []
     if (!list.includes(role)) list.push(role)
-    map.set(number, list)
+    map.set(target, list)
   }
+  const relations = issueRelations(model, number)
 
-  if (focused.parent !== null) add(up, focused.parent, '父 issue')
-  for (const number of focused.blockedBy) add(up, number, '阻塞它的 issue')
-  for (const number of focused.subIssues) add(down, number, '子 issue')
-  for (const number of focused.blocking) add(down, number, '被它阻塞')
+  if (relations.parent !== null) add(up, relations.parent, '父 issue')
+  for (const blocker of relations.blockedBy) add(up, blocker, '阻塞它的 issue')
+  for (const child of relations.children) add(down, child, '子 issue')
+  for (const blocked of relations.blocking) add(down, blocked, '被它阻塞')
   return { up, down }
 }
 

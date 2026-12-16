@@ -1,4 +1,5 @@
 import { element, svgElement } from './dom.ts'
+import { issueRelations } from './issue-relations.ts'
 import type { BoardModel } from '../worker/model.ts'
 
 export type GraphItem = { kind: 'issue' | 'pr'; number: number }
@@ -130,30 +131,31 @@ export function buildLocalGraph(item: GraphItem, model: BoardModel | null): Loca
 
   const upstream: GraphNode[] = []
   const downstream: GraphNode[] = []
-  const subIssueSet = item.kind === 'issue' ? new Set(model.issues.find((e) => e.number === item.number)?.subIssues ?? []) : new Set<number>()
-  const isBlockedBySiblingSub = (num: number): boolean => {
-    if (subIssueSet.size <= 1) return false
-    const entry = model.issues.find((e) => e.number === num)
-    if (!entry) return false
-    return entry.blockedBy.some((blocker) => blocker !== num && subIssueSet.has(blocker))
-  }
 
   if (item.kind === 'issue') {
     const node = model.issues.find((entry) => entry.number === item.number)
     if (!node) return { upstream, center, downstream, total: 0 }
-    if (node.parent !== null) {
+    const relations = issueRelations(model, item.number)
+    const subIssueSet = new Set(relations.children)
+    const isBlockedBySiblingSub = (num: number): boolean => {
+      if (subIssueSet.size <= 1) return false
+      return issueRelations(model, num).blockedBy.some(
+        (blocker) => blocker !== num && subIssueSet.has(blocker)
+      )
+    }
+    if (relations.parent !== null) {
       upstream.push({
-        key: `issue-${node.parent}`,
+        key: `issue-${relations.parent}`,
         kind: 'issue',
-        number: node.parent,
+        number: relations.parent,
         prefix: '父',
-        title: issueTitle(model, node.parent),
+        title: issueTitle(model, relations.parent),
         tone: 'hard',
         band: 'upstream',
-        closed: issueClosed(model, node.parent)
+        closed: issueClosed(model, relations.parent)
       })
     }
-    for (const number of node.blockedBy) {
+    for (const number of relations.blockedBy) {
       upstream.push({
         key: `issue-${number}`,
         kind: 'issue',
@@ -183,8 +185,8 @@ export function buildLocalGraph(item: GraphItem, model: BoardModel | null): Loca
     }
     // 按执行顺序：如果子 issue 之间存在同组阻塞链，首层仅放第 1 波（无同组前置阻塞）的子项；
     // 后续波次可通过点击前置节点的展开连接向右逐层展开。若全部子项成环则兜底全展示。
-    const wave1Subs = node.subIssues.filter((number) => !isBlockedBySiblingSub(number))
-    const initialSubs = wave1Subs.length > 0 ? wave1Subs : node.subIssues
+    const wave1Subs = relations.children.filter((number) => !isBlockedBySiblingSub(number))
+    const initialSubs = wave1Subs.length > 0 ? wave1Subs : relations.children
     for (const number of initialSubs) {
       downstream.push({
         key: `issue-${number}`,
@@ -197,7 +199,7 @@ export function buildLocalGraph(item: GraphItem, model: BoardModel | null): Loca
         closed: issueClosed(model, number)
       })
     }
-    for (const number of node.blocking) {
+    for (const number of relations.blocking) {
       downstream.push({
         key: `issue-${number}`,
         kind: 'issue',
@@ -221,19 +223,19 @@ export function buildLocalGraph(item: GraphItem, model: BoardModel | null): Loca
         closed: prClosed(model, number)
       })
     }
-    if (node.duplicateOf !== null) {
+    for (const number of relations.duplicateOf) {
       downstream.push({
-        key: `issue-${node.duplicateOf}`,
+        key: `issue-${number}`,
         kind: 'issue',
-        number: node.duplicateOf,
+        number,
         prefix: '重复',
-        title: issueTitle(model, node.duplicateOf),
+        title: issueTitle(model, number),
         tone: 'soft',
         band: 'downstream',
-        closed: issueClosed(model, node.duplicateOf)
+        closed: issueClosed(model, number)
       })
     }
-    for (const number of node.relatesTo) {
+    for (const number of relations.relatesTo) {
       downstream.push({
         key: `issue-${number}`,
         kind: 'issue',
@@ -364,9 +366,10 @@ function nextOrderChildren(
   if (!model || parent.kind !== 'issue' || parent.number === undefined) return []
   const entry = model.issues.find((e) => e.number === parent.number)
   if (!entry) return []
+  const relations = issueRelations(model, parent.number)
   const children: GraphNode[] = []
   const added = new Set<string>()
-  for (const num of [...entry.subIssues].sort((a, b) => a - b)) {
+  for (const num of relations.children) {
     const key = `issue-${num}`
     if (seenKeys.has(key) || added.has(key)) continue
     added.add(key)
@@ -381,7 +384,7 @@ function nextOrderChildren(
       closed: issueClosed(model, num)
     })
   }
-  for (const num of [...entry.blocking].sort((a, b) => a - b)) {
+  for (const num of relations.blocking) {
     const key = `issue-${num}`
     if (seenKeys.has(key) || added.has(key)) continue
     added.add(key)

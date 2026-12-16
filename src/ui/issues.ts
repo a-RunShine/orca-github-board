@@ -1,6 +1,7 @@
 import type { BoardModel, IssueGroup, IssueNode } from '../worker/model.ts'
 import type { BoardSurface } from './board.ts'
 import { element, round, svgElement, svgPath } from './dom.ts'
+import { issueRelations, visibleParent } from './issue-relations.ts'
 import {
   addRelationChip,
   appendIssuePeople,
@@ -171,7 +172,7 @@ export function renderIssueView(model: BoardModel, options: IssueViewOptions): H
   }
 
   paint = deferred(() => {
-    paintActiveLines(layer, content, byNumber, interactions.active(), options.lines === true)
+    paintActiveLines(layer, content, byNumber, model, interactions.active(), options.lines === true)
     if (railOn) paintRail(railSvg, content, railBlocks, interactions.active())
   })
 
@@ -295,7 +296,7 @@ function renderGroup(
     const issue = byNumber.get(number)
     if (!issue) continue
     const row = element('div', 'ghb-issue-row')
-    fillIssueRow(row, issue, depthOf(issue, byNumber), model, byNumber, options, interactions)
+    fillIssueRow(row, issue, depthOf(issue, byNumber, model), model, byNumber, options, interactions)
     rows.append(row)
   }
   if (rows.childElementCount > 0) {
@@ -347,7 +348,7 @@ function renderLeftovers(
   rows.hidden = collapsed
   for (const issue of issues) {
     const row = element('div', 'ghb-issue-row')
-    fillIssueRow(row, issue, depthOf(issue, byNumber), model, byNumber, options, interactions)
+    fillIssueRow(row, issue, depthOf(issue, byNumber, model), model, byNumber, options, interactions)
     rows.append(row)
     grouped.add(issue.number)
   }
@@ -429,7 +430,7 @@ function fillIssueRow(
   if (inlineLabels) titleLine.append(inlineLabels)
   main.append(titleLine)
 
-  const relations = relationChips(issue, interactions, byNumber)
+  const relations = relationChips(issue, model, interactions, byNumber)
   if (relations) main.append(relations)
   // Narrow panels hide the labels beside the title; this copy gets its own
   // line under the relation chips so a long cross-repo chip cannot squeeze it.
@@ -524,6 +525,7 @@ function fillIssueRow(
  */
 function relationChips(
   issue: IssueNode,
+  model: BoardModel,
   interactions: RowInteractions,
   byNumber: Map<number, IssueNode>
 ): HTMLElement | null {
@@ -541,14 +543,15 @@ function relationChips(
   ): void => {
     addRelationChip(line, className, text, title, onClick)
   }
+  const relations = issueRelations(model, issue.number)
 
-  for (const number of issue.blockedBy) {
+  for (const number of relations.blockedBy) {
     const label = labelOf(number)
     chip('ghb-rel-in', `被 ${label} 阻塞`, `${label} 阻塞了本行；点击跳到 ${label}`, () =>
       interactions.jump(number)
     )
   }
-  for (const number of issue.blocking) {
+  for (const number of relations.blocking) {
     const label = labelOf(number)
     chip('ghb-rel-out', `阻塞 ${label}`, `本行阻塞 ${label}；点击跳到 ${label}`, () =>
       interactions.jump(number)
@@ -570,14 +573,13 @@ function relationChips(
       () => openReference(reference)
     )
   }
-  if (issue.duplicateOf !== null) {
-    const number = issue.duplicateOf
+  for (const number of relations.duplicateOf) {
     const label = labelOf(number)
     chip('ghb-rel-soft', `重复 ${label}`, `与 ${label} 重复；点击跳到 ${label}`, () =>
       interactions.jump(number)
     )
   }
-  for (const number of issue.relatesTo) {
+  for (const number of relations.relatesTo) {
     const label = labelOf(number)
     chip('ghb-rel-soft', `相关 ${label}`, `与 ${label} 相关；点击跳到 ${label}`, () =>
       interactions.jump(number)
@@ -588,14 +590,20 @@ function relationChips(
 }
 
 /** Counts only visible ancestors, so a hidden middle issue does not leave a gap. */
-function depthOf(issue: IssueNode, byNumber: Map<number, IssueNode>): number {
+function depthOf(
+  issue: IssueNode,
+  byNumber: Map<number, IssueNode>,
+  model: BoardModel
+): number {
   let depth = 0
-  let current: IssueNode | undefined = issue
+  let current = issue.number
   const seen = new Set<number>([issue.number])
-  while (current.parent !== null && !seen.has(current.parent)) {
-    const parent = byNumber.get(current.parent)
-    if (!parent) break
-    seen.add(parent.number)
+  for (;;) {
+    const parent = visibleParent(model, current)
+    if (parent === null || seen.has(parent)) break
+    const parentIssue = byNumber.get(parent)
+    if (!parentIssue) break
+    seen.add(parent)
     depth += 1
     current = parent
   }
@@ -628,13 +636,12 @@ function buildRelationIndex(model: BoardModel): RelationIndex {
   }
 
   // Blocking first, so a hard relation wins over a soft link on the same pair.
-  for (const issue of model.issues) {
-    for (const number of issue.blockedBy) link(issue.number, number, 'in')
-    for (const number of issue.blocking) link(issue.number, number, 'out')
+  for (const edge of model.edges) {
+    if (edge.kind === 'blocks') link(edge.to, edge.from, 'in')
   }
-  for (const issue of model.issues) {
-    if (issue.duplicateOf !== null) link(issue.number, issue.duplicateOf, 'duplicate')
-    for (const number of issue.relatesTo) link(issue.number, number, 'related')
+  for (const edge of model.edges) {
+    if (edge.kind === 'duplicate') link(edge.from, edge.to, 'duplicate')
+    else if (edge.kind === 'relates') link(edge.from, edge.to, 'related')
   }
   return index
 }
@@ -786,6 +793,7 @@ function paintActiveLines(
   layer: SVGSVGElement,
   content: HTMLElement,
   byNumber: Map<number, IssueNode>,
+  model: BoardModel,
   active: number | null,
   enabled: boolean
 ): void {
@@ -812,8 +820,14 @@ function paintActiveLines(
   layer.setAttribute('width', String(width))
   layer.setAttribute('height', String(height))
 
-  const incoming = issue.blockedBy.filter((number) => rows.has(number))
-  const outgoing = issue.blocking.filter((number) => rows.has(number))
+  const incoming = model.edges
+    .filter((edge) => edge.kind === 'blocks' && edge.to === active)
+    .map((edge) => edge.from)
+    .filter((number) => rows.has(number))
+  const outgoing = model.edges
+    .filter((edge) => edge.kind === 'blocks' && edge.from === active)
+    .map((edge) => edge.to)
+    .filter((number) => rows.has(number))
 
   const sequence = (markerSequence += 1)
   const defs = svgElement('defs')
