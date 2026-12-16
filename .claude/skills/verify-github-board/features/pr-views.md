@@ -25,7 +25,7 @@ Preconditions:
 
 - **打开 PR 依赖树。** 运行 `$H set-worker board.setUiState '{"view":"pr","prLayout":"tree"}'`，再运行 `$H shoot pr-tree 1200`。截图顶栏 `PR` 和 `依赖树` 为选中态；正文包含分组 `PR 栈 #201 → #203`（行 `#201`、`#202`、`#203`，栈内缩进并带栈连线）、`关联 issue #108`（`#204`、`#205`）、`独立 PR`（`#206`）；行内有状态徽标、评审徽标和 `关闭 #N` 芯片。
 - **核对 PR 模型。** 运行 `$H set-worker board.get '{}'`，再运行 `jq -e '.result.result.model.prs | (map(.number) | (index(201) != null and index(202) != null and index(203) != null and index(204) != null and index(205) != null and index(206) != null)) and (map(select(.number == 201 and .reviewState == "approved")) | length == 1) and (map(select(.number == 202 and .status == "draft")) | length == 1)' "$($H evidence-dir)/board.get.json"`。退出码 0；同时模型 `prGroups` 的标题与截图三个分组一致。
-- **打开 PR 聚焦布局。** 运行 `$H set-worker board.setUiState '{"view":"pr","prLayout":"focus","focus":{"pr":202}}'`，再运行 `$H shoot pr-focus-202 1200`。截图中心卡片为 `#202`、`仓库覆盖与选择器`，上游显示 `#201`，下游显示 `#203`，尾部关联 issue 显示 `#103`，顶部有返回/面包屑和 `重置焦点`，底部有 `6 个节点` 小地图。
+- **打开 PR 聚焦布局。** 运行 `$H set-worker board.setUiState '{"view":"pr","prLayout":"focus","focus":{"pr":202}}'`，再运行 `$H shoot pr-focus-202 1200`。截图中心卡片为 `#202`、`仓库覆盖与选择器`，上游显示 `#201`，下游显示 `#203`，尾部关联 issue 显示 `#103`；顶部面包屑是 `关系图 › #202` 和 `重置焦点` 按钮，底部小地图标签是 `小地图 6 个 PR`。
 - **窄栏压缩。** 运行 `$H set-worker board.setUiState '{"view":"pr","prLayout":"tree"}'`，再运行 `$H shoot pr-tree-narrow 380`。截图窄栏隐藏负责人/评审状态等次要信息，保留 PR 编号、标题、状态和芯片，无横向溢出。
 
 ## Gotchas
@@ -33,4 +33,4 @@ Preconditions:
 - `board.setUiState` 的 `prLayout` 只接受 `tree` 或 `focus`；`focus.pr` 只接受正整数，没有清空焦点的字段。
 - 示例数据里的 PR 结构固定：栈是 `#201 → #202 → #203`，同 issue 组是 `#204`/`#205`（都关闭 `#108`），独立 PR 是 `#206`；用其他编号断言前先读 `prs`。
 - 示例数据模式只验证关系渲染；PR 行的真实点击打开抽屉、行内评审写操作需要真实 GitHub token，见 [详情抽屉](./detail-drawer.md)。
-- 面板截图不支持 `--act`，不能通过 CLI 真实点击 PR 行或 `聚焦` 按钮；布局与焦点用 `board.setUiState` 驱动，真实点击路径未验证时在报告里注明。
+- 面板截图不支持 `--act`，不能通过 CLI 真实点击 PR 行或 `聚焦` 按钮；布局与焦点用 `board.setUiState` 驱动，真实点击路径未验证时在报告里注明。PR 分组选择器是 `.ghb-pr-group[data-kind]`（`data-pr` 只挂在 `.ghb-pr-row` 上）。
