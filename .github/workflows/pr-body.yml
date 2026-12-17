@@ -1,0 +1,26 @@
+name: PR body
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+jobs:
+  pr-body:
+    name: PR 正文
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      # 正文从事件负载里取，不调 API、不持有写权限，fork PR 也只读；
+      # 先落到临时文件再交给脚本，不让正文经过 shell 插值。
+      - name: 校验 PR 正文模板
+        run: |
+          set -eu
+          body="$RUNNER_TEMP/pr-body.md"
+          jq -r '.pull_request.body // ""' "$GITHUB_EVENT_PATH" > "$body"
+          node scripts/check-pr-body.mjs "$body"
