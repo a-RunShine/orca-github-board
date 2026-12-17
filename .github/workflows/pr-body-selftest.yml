@@ -1,0 +1,33 @@
+name: PR body selftest
+
+# 只跑 PR 正文检查脚本自己的 node:test 自测，不触发插件构建或安卓相关流程。
+# 改检查脚本、自测或 PR 正文工作流时自动运行；改动其他文件时不启动。
+on:
+  pull_request:
+    paths:
+      - scripts/check-pr-body.mjs
+      - tests/check-pr-body.test.mjs
+      - .github/workflows/pr-body.yml
+      - .github/workflows/pr-body-selftest.yml
+  push:
+    branches: [main]
+    paths:
+      - scripts/check-pr-body.mjs
+      - tests/check-pr-body.test.mjs
+      - .github/workflows/pr-body.yml
+      - .github/workflows/pr-body-selftest.yml
+
+jobs:
+  selftest:
+    name: PR 正文检查自测
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: 运行自测
+        run: node --test tests/check-pr-body.test.mjs

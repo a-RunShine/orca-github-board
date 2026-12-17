@@ -12,15 +12,23 @@ jobs:
     permissions:
       contents: read
     steps:
+      # 检出 base 分支提交，而不是 PR 的合并结果：PR 自己可以改
+      # scripts/check-pr-body.mjs，若运行 PR 里的那一份，改坏或删掉检查逻辑就能
+      # 绕过。这里只执行 base 分支上已经合并、经过评审的检查脚本。
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.event.pull_request.base.sha }}
           persist-credentials: false
 
-      # 正文从事件负载里取，不调 API、不持有写权限，fork PR 也只读；
+      # 正文仍从事件负载里取，不调 API、不持有写权限，fork PR 也只读；
       # 先落到临时文件再交给脚本，不让正文经过 shell 插值。
       - name: 校验 PR 正文模板
         run: |
           set -eu
+          if [ ! -f scripts/check-pr-body.mjs ]; then
+            echo "base 分支缺少 scripts/check-pr-body.mjs，无法校验 PR 正文。" >&2
+            exit 1
+          fi
           body="$RUNNER_TEMP/pr-body.md"
           jq -r '.pull_request.body // ""' "$GITHUB_EVENT_PATH" > "$body"
           node scripts/check-pr-body.mjs "$body"
